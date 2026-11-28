@@ -25,19 +25,58 @@ type Node struct {
 	Spec NodeSpec
 	F    fs.Fs
 
-	downUntil atomic.Int64  // unix nanoseconds: a write or a read of this node failed a moment ago, so until then the others are tried first and a write does not wait for it (see NodeBackoff)
+	downUntil atomic.Int64  // 0: the node is well. Else a write or a read of it failed, and no caller waits for it until it has answered again; unix nanoseconds of when it is next asked (see NodeBackoff)
+	trying    atomic.Bool   // a call of the node on its own is going on, to see whether it answers again
 	slots     chan struct{} // how many writes a node takes at once (a server limits the connections and the handshakes it takes from one client; 24 writers made an SFTP server refuse some)
 	made      sync.Map      // directories that this process has made on the node
 	mkMu      sync.Mutex    // directories are made one at a time on a node: two writers that make the same parent at the same moment make some servers answer "file exists" (SFTP) and fail
 }
 
 // NodeBackoff is how long a node that failed a write or a read is left alone while others can serve: with a dead node every block of every write paid the whole timeout of the node again (a
-// write of 100 MiB with one dead node waited for twenty minutes). The copy for it is queued as before; it is tried again when the time is over.
+// write of 100 MiB with one dead node waited for twenty minutes). The copy for it is queued as before. When the time is over the node is asked on its own, in the background, and callers go
+// on without it until it has answered: a caller that was made to try it paid the whole timeout again, every NodeBackoff, for as long as the node was away. Only a write that cannot have
+// MinAcks without the node still takes it with it.
 var NodeBackoff = 10 * time.Second
 
-func (n *Node) down() bool { return time.Now().UnixNano() < n.downUntil.Load() }
-func (n *Node) markDown()  { n.downUntil.Store(time.Now().Add(NodeBackoff).UnixNano()) }
-func (n *Node) markUp()    { n.downUntil.Store(0) }
+func (n *Node) failed() bool { return n.downUntil.Load() != 0 }
+func (n *Node) due() bool    { return n.failed() && time.Now().UnixNano() >= n.downUntil.Load() }
+func (n *Node) markDown()    { n.downUntil.Store(time.Now().Add(NodeBackoff).UnixNano()) }
+func (n *Node) markUp()      { n.downUntil.Store(0) }
+
+// askAgain lists the root of a failed node whose time is over, on its own: an answer makes the node well, a failure leaves it alone for another NodeBackoff. One call at a time.
+func (n *Node) askAgain() {
+	if !n.due() || !n.trying.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer n.trying.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), NodeTimeout)
+		defer cancel()
+		if _, err := n.F.List(ctx, ""); err != nil && !errors.Is(err, fs.ErrorDirNotFound) {
+			n.markDown()
+			return
+		}
+		n.markUp()
+	}()
+}
+
+// leftOut says for every node whether a call that does not need all of them is to leave it out: it failed and has not answered since. When every node did, none is left out (there is nothing
+// else to try). A node whose time is over is asked again in the background.
+func (m *Mirror) leftOut() []bool {
+	skip := make([]bool, len(m.Nodes))
+	out := 0
+	for i, node := range m.Nodes {
+		if node.failed() {
+			node.askAgain()
+			skip[i] = true
+			out++
+		}
+	}
+	if out == len(m.Nodes) {
+		return make([]bool, len(m.Nodes))
+	}
+	return skip
+}
 
 var errSkipped = errors.New("the node failed a moment ago and is not tried again yet")
 
@@ -123,17 +162,29 @@ func (m *Mirror) Put(ctx context.Context, rel string, size int64, src io.Reader)
 
 func (m *Mirror) put(ctx context.Context, rel string, size int64, src io.Reader, breaker bool) (WriteResult, error) {
 	n := len(m.Nodes)
-	// the nodes that failed a moment ago are skipped, unless every node did (then there is nothing else to try)
+	// the nodes that failed are skipped until they have answered again, unless every node did fail (then there is nothing else to try)
 	skip := make([]bool, n)
 	if breaker {
-		up := 0
-		for i, node := range m.Nodes {
-			skip[i] = node.down()
-			if !skip[i] {
-				up++
+		well := 0
+		for _, node := range m.Nodes {
+			if !node.failed() {
+				well++
 			}
 		}
-		if up == 0 {
+		for i, node := range m.Nodes {
+			switch {
+			case !node.failed():
+			case well < m.MinAcks && node.due(): // the write cannot be done without it: it is the one that asks
+			default:
+				skip[i] = true
+				node.askAgain()
+			}
+		}
+		all := true
+		for _, s := range skip {
+			all = all && s
+		}
+		if all {
 			skip = make([]bool, n)
 		}
 	}
@@ -289,15 +340,16 @@ func (m *Mirror) ReadBlockBad(ctx context.Context, rel, wantSHA string, size int
 	var bad, lost []*Node
 	var failures []string
 	missing := 0
-	// the nodes that failed a moment ago come last: a dead node first in the list cost its whole timeout for every block
+	// the nodes that failed and have not answered since come last: a dead node first in the list cost its whole timeout for every block
 	order := make([]*Node, 0, len(m.Nodes))
 	for _, node := range m.Nodes {
-		if !node.down() {
+		if !node.failed() {
 			order = append(order, node)
 		}
 	}
 	for _, node := range m.Nodes {
-		if node.down() {
+		if node.failed() {
+			node.askAgain()
 			order = append(order, node)
 		}
 	}
@@ -367,12 +419,20 @@ func readWhole(ctx context.Context, n *Node, rel string, size int64) ([]byte, er
 	return data, nil
 }
 
-// DeleteDir removes a directory of blocks from every node (one that is not there is fine) and returns the nodes where it failed.
+// DeleteDir removes a directory of blocks from every node (one that is not there is fine) and returns the nodes where it failed. A node that failed before and has not answered since is not
+// waited for: it is returned with the failed ones, and the caller's repair task removes the directory later.
 func (m *Mirror) DeleteDir(ctx context.Context, dir string) []*Node {
 	var failed []*Node
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, node := range m.Nodes {
+	skip := m.leftOut()
+	for i, node := range m.Nodes {
+		if skip[i] {
+			mu.Lock()
+			failed = append(failed, node)
+			mu.Unlock()
+			continue
+		}
 		wg.Add(1)
 		go func(node *Node) {
 			defer wg.Done()
@@ -421,9 +481,10 @@ func (m *Mirror) Free(ctx context.Context) space.Info {
 			info = i
 		}
 	} else {
-		for _, n := range m.Nodes {
+		skip := m.leftOut() // a node that does not answer is not asked: every write waits for this
+		for i, n := range m.Nodes {
 			ab := n.F.Features().About
-			if ab == nil {
+			if ab == nil || skip[i] {
 				continue
 			}
 			cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -511,7 +572,11 @@ func (n *Node) RemoveDir(ctx context.Context, dir string) error { return removeD
 // KeepOnly removes from every node the files of a directory whose names are not in `keep`. It is for what is garbage already: a node that fails keeps it until the directory goes.
 func (m *Mirror) KeepOnly(ctx context.Context, dir string, keep map[string]bool) {
 	var wg sync.WaitGroup
-	for _, node := range m.Nodes {
+	skip := m.leftOut()
+	for i, node := range m.Nodes {
+		if skip[i] {
+			continue
+		}
 		wg.Add(1)
 		go func(node *Node) {
 			defer wg.Done()

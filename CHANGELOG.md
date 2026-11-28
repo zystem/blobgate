@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Fixed
+* **A node that does not answer is no longer waited for again and again.** Every 10 seconds the next writes (all that came at once) tried such a node again and waited for its whole timeout and retries; a delete, an overwrite and the question about free space asked it each time. The node is now asked again in the background, and calls go on without it until it has answered; its copies and removals are queued as before. The calls that meet the failure first still wait for it, and so does a write that cannot have `min_acks` without the node. Test: `TestSilentNodeIsWaitedForOnce`.
+
 ## [0.14.0] - 2026-11-28
 
 ### Security
