@@ -10,7 +10,7 @@ the database: the nodes and the key are in the environment, and a backup is read
 | Variable | Default | Meaning |
 |---|---|---|
 | `BLOBGATE_BACKUP_NODES` | none: no backups | JSON list of nodes: `[{"remote": ":sftp,host=h,user=u:/backups", "secrets": {"pass": "..."}}, ...]`. The same node as in a store (`:check` and `blobgate validate` work on it). One node is a backup with no copy: use two. |
-| `BLOBGATE_BACKUP_KEY` | none: refused | At least 16 characters; the sealing key is made of it. **Keep it apart from the database and from the nodes** (a backup holds every secret of the database). |
+| `BLOBGATE_BACKUP_KEY` | none: refused | At least 16 characters; the sealing key is made of it. **It must be random, not a passphrase** (`openssl rand -hex 32`): the key is made with one SHA-256 and only the length is checked. **Keep it apart from the database and from the nodes** (a backup holds every secret of the database). |
 | `BLOBGATE_BACKUP_PLAINTEXT` | `0` | `1`: no sealing. Not advised. |
 | `BLOBGATE_BACKUP_KEEP` | `7` | Backups kept; older ones are removed after each new one. |
 | `BLOBGATE_BACKUP_MIN_ACKS` | `0` (every node) | Nodes that must take every block. |
