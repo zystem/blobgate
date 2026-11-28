@@ -16,6 +16,7 @@ rqliteUrl: ""
 
 # The secrets. Name a Secret that you made (keys: tenants, adminToken, sealKey; a key `shards` of the first version is read too), or let the chart make one from `secrets` below.
 # A value written here is in the values of the release: use `existingSecret` for anything but a trial.
+# Every secret must be random text, not a word or a phrase (only the length is checked): make each one with `openssl rand -hex 32`, once, and keep it.
 existingSecret: ""
 secrets:
   tenants: {}             # tenant -> secret of at least 16 characters, e.g. {"acme": "..."}
