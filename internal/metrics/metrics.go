@@ -30,7 +30,7 @@ var (
 	swept      = prometheus.NewCounter(prometheus.CounterOpts{Name: "blobgate_swept_uploads_total", Help: "Uploads that never ended whose blocks were removed."})
 	queueErrs  = prometheus.NewCounter(prometheus.CounterOpts{Name: "blobgate_repair_enqueue_errors_total", Help: "Repair tasks (a copy for a node that missed a write, a removal) that could not be written down in the database."})
 	checkMade  = prometheus.NewCounter(prometheus.CounterOpts{Name: "blobgate_check_tasks_total", Help: "Copy tasks made by the check of the inventory."})
-	refused    = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_refused_total", Help: "Writes refused, by reason (store_full)."}, []string{"reason"})
+	refused    = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_refused_total", Help: "Calls refused, by reason (store_full, busy, auth_limit)."}, []string{"reason"})
 	freeBytes  = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "blobgate_store_free_bytes", Help: "Room the store said it had at the last write (only stores that say)."}, []string{"store"})
 	totalBytes = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "blobgate_store_total_bytes", Help: "Size the store said it had at the last write."}, []string{"store"})
 	dedupObjs  = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_dedup_objects_total", Help: "Objects written whose bytes were in the store already (they took a reference on the blocks that were there), by store."}, []string{"store"})

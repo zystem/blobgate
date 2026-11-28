@@ -37,8 +37,10 @@ const (
 
 // Config is what the server needs.
 type Config struct {
-	ShardSecrets  map[string]string // shard -> the secret its calls are signed with
-	AdminToken    string
+	ShardSecrets map[string]string // shard -> the secret its calls are signed with
+	AdminToken   string
+	// AuthFailures is how many calls with a wrong token, grant or signature an address may make in a minute before its calls are refused; 0 or less: no limit
+	AuthFailures  int
 	Reserve       int64         // bytes kept free in a store (0: space.DefaultReserve)
 	MaxObject     int64         // the most bytes an object may hold; 0: no limit besides the room
 	MaxReads      int           // reads of blocks at once (0: 4): each holds one block in memory
@@ -63,6 +65,7 @@ type Server struct {
 	heldKind [2]chan struct{} // the same by kind (heldRead, heldWrite): each may take three quarters of the places
 	// the places a tenant may take, when it has a limit of its own: made at start for the tenants of the settings, never written to after
 	heldTenant map[string]chan struct{}
+	auths      authLimiter
 	log        *slog.Logger
 	book       statusBook
 }
@@ -103,7 +106,8 @@ func New(cfg Config, db *rq.Client, reg *store.Registry, log *slog.Logger) *Serv
 		}
 	}
 	return &Server{cfg: cfg, DB: db, Reg: reg, reads: make(chan struct{}, cfg.MaxReads), seals: make(chan struct{}, cfg.MaxReads), held: make(chan struct{}, cfg.MaxHeld),
-		heldKind: [2]chan struct{}{make(chan struct{}, kindMax), make(chan struct{}, kindMax)}, heldTenant: heldTenant, log: log}
+		heldKind: [2]chan struct{}{make(chan struct{}, kindMax), make(chan struct{}, kindMax)}, heldTenant: heldTenant, log: log,
+		auths: authLimiter{max: cfg.AuthFailures, m: map[string]authCount{}}}
 }
 
 func (s *Server) now() int64 { return s.cfg.Now().Unix() }
@@ -318,8 +322,7 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(openapiYAML)
 	})
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
-		if len(s.cfg.AdminToken) < 16 || !equal(bearer(r), s.cfg.AdminToken) {
-			problem(w, 401, "unauthorized", "the admin token is wrong or none")
+		if !s.adminOK(w, r) {
 			return
 		}
 		metrics.Handler().ServeHTTP(w, r)

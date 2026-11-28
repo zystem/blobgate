@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+* **A limit on failed calls**, on by default: `BLOBGATE_AUTH_FAILURES_PER_MINUTE` (60; `0`: no limit; chart `config.authFailuresPerMinute`). An address that presented a wrong token, grant, access key or signature that many times in a minute is refused until the minute is over, with the right credential too (`429 too_many_failures`, S3 door `503 SlowDown`, `Retry-After`). Callers behind one ingress, proxy or NAT share the limit and headers are not read: there set `0` and limit at the ingress. `blobgate_refused_total` counts `auth_limit`.
+
 ### Fixed
 * **A node that does not answer is no longer waited for again and again.** Every 10 seconds the next writes (all that came at once) tried such a node again and waited for its whole timeout and retries; a delete, an overwrite and the question about free space asked it each time. The node is now asked again in the background, and calls go on without it until it has answered; its copies and removals are queued as before. The calls that meet the failure first still wait for it, and so does a write that cannot have `min_acks` without the node. Test: `TestSilentNodeIsWaitedForOnce`.
 

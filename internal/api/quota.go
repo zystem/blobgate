@@ -101,8 +101,7 @@ func (s *Server) checkQuota(ctx context.Context, m *store.Mirror, h held, add in
 
 // adminQuotas is `/v1/admin/quotas`: GET lists them; `/v1/admin/quotas/{store}/{tenant}` PUT sets {max_bytes, max_objects} (0: no limit) and DELETE takes the limits away.
 func (s *Server) adminQuotas(w http.ResponseWriter, r *http.Request) {
-	if len(s.cfg.AdminToken) < 16 || !equal(bearer(r), s.cfg.AdminToken) {
-		problem(w, 401, "unauthorized", "the admin token is wrong or none")
+	if !s.adminOK(w, r) {
 		return
 	}
 	ctx := r.Context()

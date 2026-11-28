@@ -33,8 +33,7 @@ type herr struct {
 func (e *herr) write(w http.ResponseWriter) { problem(w, e.code, e.kind, e.detail) }
 
 func (s *Server) listStores(w http.ResponseWriter, r *http.Request) {
-	if !s.authCore(r, "") {
-		problem(w, 401, "unauthorized", "the token is wrong, expired, or not for this call")
+	if !s.coreOK(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -54,8 +53,23 @@ func (s *Server) listStores(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"stores": items, "default": def})
 }
 
+// coreOK checks the token of a call of the core and counts a wrong one; the refusal is written here.
+func (s *Server) coreOK(w http.ResponseWriter, r *http.Request) bool {
+	if s.tooMany(w, r) {
+		return false
+	}
+	if s.authCore(r) {
+		return true
+	}
+	if bearer(r) != "" {
+		s.authFailed(r)
+	}
+	problem(w, 401, "unauthorized", "the token is wrong, expired, or not for this call")
+	return false
+}
+
 // authCore checks the v1 token of a call of the core.
-func (s *Server) authCore(r *http.Request, _ string) bool {
+func (s *Server) authCore(r *http.Request) bool {
 	shard := tenantOf(r)
 	secret, ok := s.cfg.ShardSecrets[shard]
 	if !validShard(shard) || !ok {
@@ -65,8 +79,7 @@ func (s *Server) authCore(r *http.Request, _ string) bool {
 }
 
 func (s *Server) coreObject(w http.ResponseWriter, r *http.Request) {
-	if !s.authCore(r, "") {
-		problem(w, 401, "unauthorized", "the token is wrong, expired, or not for this call")
+	if !s.coreOK(w, r) {
 		return
 	}
 	shard := tenantOf(r)
