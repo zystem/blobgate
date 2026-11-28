@@ -34,6 +34,7 @@ config:
   heldBlocks: 0          # blocks held in memory for clients at once (32, 8 MiB each); reads and writes may each take three quarters of them
   heldBlocksPerTenant: 0 # the most of them one tenant may take (three quarters with more than one tenant)
   clientIdleSeconds: 0   # a client with no byte moving for this long is ended (120)
+  authFailuresPerMinute: ""  # calls with a wrong token or signature that one address may make in a minute (60); 0: no limit. Behind an ingress set 0 and limit at the ingress
   reserveBytes: 0        # room kept free in a store (256 MiB)
   repairSeconds: 0       # 60
   repairRetrySeconds: 0  # 30

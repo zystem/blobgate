@@ -25,11 +25,14 @@ func (s *Server) shim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st, key := rest[:slash], rest[slash+1:]
+	if s.tooMany(w, r) {
+		return
+	}
 	grant := bearer(r)
 	shard := auth.GrantTenant(grant) // the grant says which shard it is for; the secret of that shard checks it
 	secret, known := s.cfg.ShardSecrets[shard]
 	if !validShard(shard) || !known || st == defaultNam || layout.Valid(key) != "" {
-		problem(w, 401, "unauthorized", "the grant is wrong, expired, or not for this call")
+		s.badGrant(w, r)
 		return
 	}
 	q := r.URL.Query()
@@ -37,7 +40,7 @@ func (s *Server) shim(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPut:
 		upload := q.Get("upload")
 		if !auth.VerifyGrant(secret, shard, st, key, upload, "w", grant, s.now()) {
-			problem(w, 401, "unauthorized", "the grant is wrong, expired, or not for this call")
+			s.badGrant(w, r)
 			return
 		}
 		if upload == "" {
@@ -51,7 +54,7 @@ func (s *Server) shim(w http.ResponseWriter, r *http.Request) {
 		s.putPart(w, r, m, shard+"/"+key, upload, q.Get("part"))
 	case http.MethodGet:
 		if !auth.VerifyGrant(secret, shard, st, key, "", "r", grant, s.now()) {
-			problem(w, 401, "unauthorized", "the grant is wrong, expired, or not for this call")
+			s.badGrant(w, r)
 			return
 		}
 		m := s.loadStore(w, r.Context(), st)
@@ -62,4 +65,12 @@ func (s *Server) shim(w http.ResponseWriter, r *http.Request) {
 	default:
 		problem(w, 405, "method_not_allowed", "PUT or GET")
 	}
+}
+
+// badGrant refuses a grant that is not right, and counts it when one was given.
+func (s *Server) badGrant(w http.ResponseWriter, r *http.Request) {
+	if bearer(r) != "" {
+		s.authFailed(r)
+	}
+	problem(w, 401, "unauthorized", "the grant is wrong, expired, or not for this call")
 }

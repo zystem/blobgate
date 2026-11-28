@@ -85,8 +85,7 @@ func (b storeBody) parse() (store.Config, store.Secrets, error) {
 }
 
 func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
-	if len(s.cfg.AdminToken) < 16 || !equal(bearer(r), s.cfg.AdminToken) {
-		problem(w, 401, "unauthorized", "the admin token is wrong or none")
+	if !s.adminOK(w, r) {
 		return
 	}
 	ctx := r.Context()

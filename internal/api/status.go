@@ -378,8 +378,7 @@ func (s *Server) statusPublic(w http.ResponseWriter, r *http.Request) {
 
 // statusAdmin is `GET /v1/admin/status`: the same with the details, for the admin token.
 func (s *Server) statusAdmin(w http.ResponseWriter, r *http.Request) {
-	if len(s.cfg.AdminToken) < 16 || !equal(bearer(r), s.cfg.AdminToken) {
-		problem(w, 401, "unauthorized", "the admin token is wrong or none")
+	if !s.adminOK(w, r) {
 		return
 	}
 	if r.Method != http.MethodGet {
