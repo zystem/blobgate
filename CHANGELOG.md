@@ -5,6 +5,8 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-29
+
 ### Added
 * **A limit on failed calls**, on by default: `BLOBGATE_AUTH_FAILURES_PER_MINUTE` (60; `0`: no limit; chart `config.authFailuresPerMinute`). An address that presented a wrong token, grant, access key or signature that many times in a minute is refused until the minute is over, with the right credential too (`429 too_many_failures`, S3 door `503 SlowDown`, `Retry-After`). Callers behind one ingress, proxy or NAT share the limit and headers are not read: there set `0` and limit at the ingress. `blobgate_refused_total` counts `auth_limit`.
 

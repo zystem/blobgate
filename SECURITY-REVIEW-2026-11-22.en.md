@@ -19,7 +19,7 @@ The review below is as it was written, against commit 58a5dc5. This section was 
 | 5. Repair settlement and lost enqueue failures | Fixed: settled by revision; a write is refused when a missed copy cannot be recorded | 0.12.0 |
 | 6. Quotas and buffer slots | Fixed: quotas decided in the transaction and counting unfinished parts; a per-tenant limit of held blocks; metrics. The per-tenant limit is per replica; a write in one call can occupy node space above the quota until it ends | 0.12.0, 0.13.0 |
 | Error text in responses | Fixed: a kind and a reference; the text goes to the log. The admin API's refusals of a store's settings still carry the node's error | 0.13.0 |
-| Unknown access key | Same answer and the same work as a wrong signature. Failed calls are limited by address (`BLOBGATE_AUTH_FAILURES_PER_MINUTE`), added after 0.14.0 and not yet in a release | 0.13.0, unreleased |
+| Unknown access key | Same answer and the same work as a wrong signature. Failed calls are limited by address (`BLOBGATE_AUTH_FAILURES_PER_MINUTE`), since 0.15.0 | 0.13.0, 0.15.0 |
 | One SHA-256 for the seal and store keys | **Not changed**: the documents require random secrets. No password KDF: passphrases are not supported | 0.13.0 (documents) |
 | Reconcile memory and pagination | Fixed in part: the database is asked in batches and the report is bounded; the listing of one directory of a node is still held whole | 0.13.0 |
 | Large handlers | Fixed in part: split into files by concern and the sweep into claim and removal; the code was moved, not rewritten | 0.13.0 |
@@ -49,7 +49,7 @@ A sweep that died after it had claimed an upload and before it had written down 
 | 6. Mixed reads, sealed uploads in parts and a slow replica together | Test with local nodes, one of them slowed (`acceptance_mixed_test.go`). Not run with a remote slow node or a real network |
 | Remote and database failures in responses and logs | Tests with failures put into the nodes and the database, and with one real WebDAV server stopped (`acceptance_errors_test.go`). The log lines of the failed calls are redacted; the lines of the worker and of the libraries are not checked or redacted |
 
-The tests of rows 2, 6 and the last were added after 0.14.0 and are not part of a release.
+The tests of rows 2, 6 and the last were added after 0.14.0; they are in the sources from 0.15.0 on.
 
 Not verified by any of this: external storage services under failure beyond the above, multi-node Raft failover, timing side channels. The Ceph tests were not run for the changes of 0.13.0 to 0.14.0 on the machine of the author, and CI skips them.
 
