@@ -84,3 +84,12 @@ helm upgrade <release> oci://ghcr.io/zystem/charts/blobgate --version 0.14.0 -n 
 These two commands were not run. If both versions have run side by side for a time: the older replica answers errors for objects that the new one wrote in parts; by reading the code nothing is removed by it, which was not tested.
 
 Run on 2026-11-28 on one machine: 0.13.1, then this code on the same database and two local nodes (reads what was written, takes a part again and completes an upload begun on 0.13.1). Not run: an upgrade in a cluster, remote backends, the Ceph tests.
+
+**0.15.0** limits failed calls and stops waiting for a dead node again and again ([../CHANGELOG.md](../CHANGELOG.md)). Look at this before you update:
+
+* **The limit of failed calls is on**: an address with 60 calls with a wrong token, grant, access key or signature in a minute is refused for the rest of the minute (`429`, S3 door `503 SlowDown`). **Behind an ingress, a proxy or a NAT that hides the callers, they are one address**: set `BLOBGATE_AUTH_FAILURES_PER_MINUTE=0` (chart `config.authFailuresPerMinute: 0`) and limit at the ingress. Check also that no client of yours keeps calling with an old secret: it now shuts out whatever shares its address.
+* A node that failed is asked again in the background; nothing is to be set.
+
+Nothing stored changes: no schema change, the same layout of a store; a rolling upgrade is enough, and going back to 0.14.0 is possible.
+
+Run on 2026-11-29 on one machine: 0.14.0 and this code side by side on one database and two local nodes (each reads what the other wrote, an upload begun on 0.14.0 is completed by the new one). Not run: an upgrade in a cluster, remote backends, going back after the new one has written (only reading side by side), the Ceph tests.
