@@ -25,6 +25,24 @@ Run as a process with SIGKILL (`cmd/blobgate/process_test.go`): a writer killed 
 
 Ceph RGW as an S3 node (2026-11-22, `quay.io/ceph/demo:latest-squid`, Ceph 19.2.0 with one monitor, one OSD and one gateway, `BLOBGATE_DOCKER_TESTS=1`, `TestRealCephS3` and `TestRealCephSilentAsMirrorNode`): the door in parts and in copies and deletes that leave nothing in the bucket; then, in a mirror with a WebDAV node, Ceph frozen (`docker pause`) in the middle of an upload in parts: the writes and the read went on with the other node in 5 seconds (`BLOBGATE_NODE_TIMEOUT_SECONDS` 5), the copy for Ceph was queued, and after `unpause` the repair gave Ceph every block (with the WebDAV node stopped the objects were read from Ceph alone). **Not run:** a real Ceph cluster (this one has a single OSD and its placement groups stay undersized), RGW behind a load balancer, Ceph with versioning on. The monitor of Ceph does not start on a disk more than 95 % full unless `--mon-data-avail-crit` is lowered; the test does that.
 
+A node that loses its network, on a real network (2026-11-29): the module (the images 0.14.0 and 0.15.0, default settings, `BLOBGATE_NODE_TIMEOUT_SECONDS` 30) and rqlite on a workstation, a mirror (`min_acks` 1) of a local node and a WebDAV node
+(`rclone serve webdav`, rclone 1.60.1) on a virtual machine of another host; the machine's virtual cable was pulled (Proxmox, `link_down=1`) under open connections. The calls through the S3 door with the AWS CLI, each time including its start
+(about 0.3 s), one run of each version, all calls done:
+
+| Call after the pull, in this order (15 s pauses between the groups) | 0.14.0 | 0.15.0 |
+|---|---|---|
+| first write, 100 kB | 33.4 s | 33.4 s |
+| the next one | 3.5 s | 0.3 s |
+| a write 15 s later | 11.3 s | 0.3 s |
+| 4 writes of 6 MB at once | 28 to 36 s | 0.4 to 0.5 s |
+| overwrite | 17.2 s | 0.4 s |
+| delete | 16.2 s | 0.4 s |
+| read | 14.7 s | 0.4 s |
+| 30 MB in parts | 19.2 s | 0.5 s |
+
+With 0.15.0, after the cable was back the node took a new write 8 s later (with the second write tried), the repair queue (17 tasks) was empty 14 s later, and both nodes then held the same 15 files with the same bytes; no error line in the log.
+**Not run:** `min_acks` 2, SFTP, FTP or S3 as the node that is cut, packet loss or delay, a cut in the middle of a large transfer.
+
 Not built yet: the Nim process tests against this binary (they start Caddy nodes, which this module does not use); tests with servers other than SFTPGo, Garage, MinIO, SeaweedFS and Ceph (the error words of a full disk are matched by text and are known only from the documentation of the protocols); speed and memory;
 the pipeline (CiNim's `.ci/pipeline.lua`) and the chart; the end of the pass on SIGTERM waits for the pass in progress (a long pass delays the stop).
 
