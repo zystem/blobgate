@@ -2,6 +2,9 @@ package api
 
 // Ceph RGW (the demo image of Ceph 19, "squid": one monitor, one OSD, one gateway) as an S3 node. It needs Docker, the image (about 1.3 GB, `docker pull quay.io/ceph/demo:latest-squid`) and
 // BLOBGATE_DOCKER_TESTS=1, and takes a few minutes to start. The monitor of Ceph refuses to start on a disk that is more than 95 % full unless it is told otherwise.
+//
+// With BLOBGATE_CEPH_RGW=host:port (plain HTTP), BLOBGATE_CEPH_ACCESS_KEY and BLOBGATE_CEPH_SECRET_KEY the tests use a gateway that already runs instead of the image: they reach it through a relay on
+// cephPort, which goes silent where the container would be paused, make a bucket of their own and remove it at the end.
 
 import (
 	"bytes"
@@ -10,6 +13,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,10 +31,118 @@ const cephImage = "quay.io/ceph/demo:latest-squid"
 // cephPort is below the range of the kernel for the ports it chooses itself (32768 and up).
 const cephPort = 18481
 
-func startCeph(t *testing.T) *minio {
+// cephRelay carries the connections of cephPort to a gateway elsewhere. Paused, it keeps them open and passes nothing, as a paused container does.
+type cephRelay struct {
+	mu   sync.Mutex
+	open *sync.Cond
+	held bool
+}
+
+func (g *cephRelay) hold(v bool) {
+	g.mu.Lock()
+	g.held = v
+	g.mu.Unlock()
+	g.open.Broadcast()
+}
+
+func (g *cephRelay) copy(dst, src net.Conn) {
+	defer dst.Close()
+	defer src.Close()
+	b := make([]byte, 64<<10)
+	for {
+		n, err := src.Read(b)
+		g.mu.Lock()
+		for g.held {
+			g.open.Wait()
+		}
+		g.mu.Unlock()
+		if n > 0 {
+			if _, werr := dst.Write(b[:n]); werr != nil {
+				return
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// externalCeph is nil when no gateway is named.
+func externalCeph(t *testing.T) (*minio, *cephRelay) {
+	t.Helper()
+	addr := os.Getenv("BLOBGATE_CEPH_RGW")
+	if addr == "" {
+		return nil, nil
+	}
+	m := &minio{port: cephPort, user: os.Getenv("BLOBGATE_CEPH_ACCESS_KEY"), pass: os.Getenv("BLOBGATE_CEPH_SECRET_KEY"), bucket: fmt.Sprintf("blobgate-test-%d", time.Now().UnixNano())}
+	if m.user == "" || m.pass == "" {
+		t.Fatal("BLOBGATE_CEPH_RGW needs BLOBGATE_CEPH_ACCESS_KEY and BLOBGATE_CEPH_SECRET_KEY")
+	}
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cephPort))
+	if err != nil {
+		t.Fatalf("the port %d is in use: %v", cephPort, err)
+	}
+	g := &cephRelay{}
+	g.open = sync.NewCond(&g.mu)
+	go func() {
+		for {
+			in, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				out, err := net.DialTimeout("tcp", addr, 10*time.Second)
+				if err != nil {
+					in.Close()
+					return
+				}
+				go g.copy(out, in)
+				g.copy(in, out)
+			}()
+		}
+	}()
+	t.Cleanup(func() { l.Close() })
+	m.client = cephClient(m)
+	if _, err := m.client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String(m.bucket)}); err != nil {
+		t.Fatalf("ceph did not take a bucket: %v", err)
+	}
+	t.Cleanup(func() { removeBucket(t, m) })
+	return m, g
+}
+
+func removeBucket(t *testing.T, m *minio) {
+	ctx := context.Background()
+	if up, err := m.client.ListMultipartUploads(ctx, &s3.ListMultipartUploadsInput{Bucket: aws.String(m.bucket)}); err == nil {
+		for _, u := range up.Uploads {
+			_, _ = m.client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{Bucket: aws.String(m.bucket), Key: u.Key, UploadId: u.UploadId})
+		}
+	}
+	for _, k := range m.objects() {
+		if _, err := m.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(m.bucket), Key: aws.String(k)}); err != nil {
+			t.Errorf("remove %s: %v", k, err)
+		}
+	}
+	if _, err := m.client.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: aws.String(m.bucket)}); err != nil {
+		t.Errorf("remove the bucket %s: %v", m.bucket, err)
+	}
+}
+
+func cephClient(m *minio) *s3.Client {
+	return s3.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider(m.user, m.pass, "")},
+		func(o *s3.Options) {
+			o.BaseEndpoint = aws.String(fmt.Sprintf("http://127.0.0.1:%d", m.port))
+			o.UsePathStyle = true
+		})
+}
+
+// startCeph gives a gateway with a bucket, and what makes it silent and heard again.
+func startCeph(t *testing.T) (*minio, func(silent bool) error) {
 	t.Helper()
 	if os.Getenv("BLOBGATE_DOCKER_TESTS") != "1" {
 		t.Skip("BLOBGATE_DOCKER_TESTS=1 runs the tests with real servers")
+	}
+	if m, g := externalCeph(t); m != nil {
+		return m, func(silent bool) error { g.hold(silent); return nil }
 	}
 	if out, err := exec.Command("docker", "image", "inspect", cephImage).CombinedOutput(); err != nil {
 		t.Skipf("the image %s is not there: %v %s", cephImage, err, out)
@@ -50,25 +162,30 @@ func startCeph(t *testing.T) *minio {
 		t.Skipf("docker could not start ceph: %v %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "blobgate-test-ceph").Run() })
-	m.client = s3.NewFromConfig(aws.Config{Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider(m.user, m.pass, "")},
-		func(o *s3.Options) {
-			o.BaseEndpoint = aws.String(fmt.Sprintf("http://127.0.0.1:%d", m.port))
-			o.UsePathStyle = true
-		})
+	m.client = cephClient(m)
 	var err2 error
 	for i := 0; i < 90; i++ { // the gateway answers a few minutes after the start
 		time.Sleep(3 * time.Second)
 		if _, err2 = m.client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String(m.bucket)}); err2 == nil {
-			return m
+			return m, func(silent bool) error {
+				verb := "unpause"
+				if silent {
+					verb = "pause"
+				}
+				if out, err := exec.Command("docker", verb, "blobgate-test-ceph").CombinedOutput(); err != nil {
+					return fmt.Errorf("docker %s: %v %s", verb, err, out)
+				}
+				return nil
+			}
 		}
 	}
 	t.Fatalf("ceph did not take a bucket: %v", err2)
-	return nil
+	return nil, nil
 }
 
 // Ceph RGW as the S3 node: the door in parts and in copies, and deletes that leave no object in the bucket (the round of TestRealSeaweedS3).
 func TestRealCephS3(t *testing.T) {
-	m := startCeph(t)
+	m, _ := startCeph(t)
 	r := newRig(t, nil)
 	if code, d := r.admin("PUT", "/v1/admin/stores/ceph", m.store(map[string]any{"dedup": "tenant", "default": true})); code != 200 {
 		t.Fatalf("register the bucket: %d %s", code, d)
@@ -99,7 +216,7 @@ func TestRealCephS3(t *testing.T) {
 // Ceph RGW is one of two nodes of a mirror (min_acks 1) and goes silent with its connections open (docker pause) in the middle of an upload in parts: the upload goes on and ends with the other
 // node, the copy for Ceph is queued; when Ceph is back the repair gives it every block, and with the other node stopped the repaired Ceph alone gives the objects.
 func TestRealCephSilentAsMirrorNode(t *testing.T) {
-	m := startCeph(t)
+	m, silent := startCeph(t)
 	dav := startSFTPGo(t, "dav8")
 	r := newRig(t, nil)
 	old, oldRe := store.NodeTimeout, store.ReopenAfter
@@ -125,13 +242,13 @@ func TestRealCephSilentAsMirrorNode(t *testing.T) {
 	if err := partsOf(t, c, "mix", "big", body, 0, 2, cu.UploadId, &done); err != nil {
 		t.Fatalf("parts 1-2: %v", err)
 	}
-	if out, err := exec.Command("docker", "pause", "blobgate-test-ceph").CombinedOutput(); err != nil {
-		t.Fatalf("docker pause: %v %s", err, out)
+	if err := silent(true); err != nil {
+		t.Fatal(err)
 	}
 	paused := true
 	t.Cleanup(func() {
 		if paused {
-			_ = exec.Command("docker", "unpause", "blobgate-test-ceph").Run()
+			_ = silent(false)
 		}
 	})
 	start := time.Now()
@@ -151,8 +268,8 @@ func TestRealCephSilentAsMirrorNode(t *testing.T) {
 	if r.dbCount("storage_repair") < 1 {
 		t.Fatal("no copy for Ceph was queued")
 	}
-	if out, err := exec.Command("docker", "unpause", "blobgate-test-ceph").CombinedOutput(); err != nil {
-		t.Fatalf("docker unpause: %v %s", err, out)
+	if err := silent(false); err != nil {
+		t.Fatal(err)
 	}
 	paused = false
 	time.Sleep(store.ReopenAfter)
