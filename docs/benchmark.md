@@ -125,3 +125,29 @@ What it shows:
 * **Room**: two nodes, so two bytes for a byte. The objects differ, so deduplication saves nothing here; what it saves is in [deduplication.md](deduplication.md).
 * **Repair lag** is measured with `BLOBGATE_REPAIR_SECONDS=1` and `BLOBGATE_REPAIR_RETRY_SECONDS=1` (the defaults are 60 and 30, and then the pause, not the copying, decides the time).
 * The time to the first byte of a read is the time until the status: the first block has been read and checked by then. For a write it is the time to the answer.
+
+## A remote S3 backend: Ceph RGW (2026-12-04)
+
+**Run:** main after 0.15.0, a store of kind `s3` on Ceph RGW 20.2.5 (one OSD, pools without replicas, plain HTTP). The module (`GOGC=25`, default settings), rqlite 10.5.1 and the load (`cmd/bench`) ran together on one virtual machine (2 cores,
+1.7 GB, AlmaLinux 10); Ceph ran on the hypervisor of that machine, so the network between them is a virtual one (round trip under 2 ms), not a real link. rqlite's data was on a tmpfs. Three runs of each, the median; every object with bytes of its own.
+"Direct" is `rclone copy` (1.60.1) of files of the same sizes from the same machine to the same gateway, with as many transfers as the load has clients: a rough yardstick, not the same program doing the same calls (its times include listing and the local files, on a tmpfs).
+
+| Load | direct, rclone | blobgate, plain | blobgate, sealed |
+|---|---|---|---|
+| PUT 8 MiB, 4 clients, MB/s | 31.4 | 29.6 | 28.2 |
+| GET 8 MiB, 4 clients, MB/s | 42.0 | 39.4 | 39.6 |
+| PUT 64 KiB, 8 clients, /s | 83 | 71 | 42 |
+| GET 64 KiB, 8 clients, /s | 627 | 347 | 283 |
+| PUT 1 GiB in parts of 8 MiB, 1 client, MB/s | not run | 23.9 | 21.2 |
+| GET 1 GiB in ranges of 8 MiB, 1 client, MB/s | not run | 31.1 | 29.1 |
+| PUT 8 MiB, time to the answer, p99 ms | not run | 1210 | 1300 |
+| GET 8 MiB, first byte, p99 ms | not run | 1113 | 1096 |
+| PUT 64 KiB, time to the answer, p99 ms | not run | 189 | 236 |
+| GET 64 KiB, first byte, p99 ms | not run | 43 | 48 |
+| Peak memory of the module process (VmHWM) | | 70 to 76 MB | 96 to 102 MB |
+
+* **Large objects are bounded by the backend**: through the module they are about 6 % slower than direct in the plain store. The first byte of an 8 MiB read comes after the whole block has been fetched and checked (about 0.8 s at the median with 4 clients).
+* **Small reads run at a little over half the direct rate.** Where the time goes was not measured; the module, the database and the load shared two cores.
+* **Sealed small writes are much slower** (42 against 71 a second). The cause was not looked for.
+* **Not run:** a real network link, loss or delay, more than one OSD or replicas, a mirror with a remote node, `dedup`, several replicas of the module.
+
