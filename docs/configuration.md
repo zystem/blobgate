@@ -84,6 +84,7 @@ replaced by changing the file and restarting; nothing is rebuilt.
 A store is `{"kind": "mirror", "nodes": [{"remote": ":ftp,host=h,user=u:/path", "secrets": {"pass": "..."}}], "min_acks": 0, "encryption": {...}}` or, for one S3 bucket,
 `{"kind": "s3", "endpoint", "region", "bucket", "access_key_id", "secret_access_key", "space_url"}`.
 
+* **The bucket of an `s3` store (or of an S3 node) must not have versioning on.** The store removes what it deletes, but a versioned bucket keeps every removed object as an old version, so **no room is ever freed** and nothing says so: registration and `:check` answer `ok` (seen on Ceph RGW, 2026-12-04, [status.md](status.md)). Switch versioning off before the store is registered; for a bucket that had it on, remove the old versions with the tools of the server.
 * `min_acks`: nodes that must confirm a write; `0` (the default) is every node. A node that missed it gets the block from the repair pass.
 * `secrets` of a node: options of the rclone backend that are passwords or keys; they are sealed in the database and never shown.
 * `dedup`: `""` (the default, off), `"tenant"` or `"store"`: objects with the same bytes share one set of blocks, inside one tenant or the whole store (docs/deduplication.md). Read by a replica within two seconds; what is written stays as it is.
