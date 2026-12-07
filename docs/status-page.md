@@ -55,7 +55,7 @@ The word at the top is the worst of the stores.
 
 ## What the module asks
 
-A probe is a listing of the root of the node (a root that is not made yet counts as an answer), and, when the node can say it, how much room it has. Every node is asked every `BLOBGATE_PROBE_SECONDS` (10), all at once, by
+A probe is a listing of the root of the node (a root that is not made yet counts as an answer), and, when the node can say it, how much room it has. A node that missed 2 probes in a row is also left out of the writes, deletes and reads until it answers a probe again (since the release after 0.15.0). Every node is asked every `BLOBGATE_PROBE_SECONDS` (10), all at once, by
 the replica that serves the page; the queue comes from the database and is shared by all replicas, and is read at most every 5 seconds, so many viewers do not load the database or the nodes: the page shows what the last probe found.
 
 ## What the public view does not show

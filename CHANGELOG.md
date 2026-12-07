@@ -8,6 +8,11 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 ### Changed
 * **A bucket with versioning on is refused.** Registration and `:check` of a store of kind `s3` (and of a mirror with S3 nodes) now ask the bucket whether versioning is on, before they write anything: a bucket that keeps every removed object as an old version never gives its room back, and both used to answer `ok` (seen on Ceph RGW, 2026-12-04). `Enabled` is refused with `storage_unreachable`; `Suspended` and a server that does not answer the question are accepted with `warnings` in the answer. A store that is already registered on such a bucket keeps working and is refused by its next `:check`. Tests: `TestCheckVersioning`, `TestRealVersionedBucketIsRefused`.
 
+### Fixed
+* **The first write after a node went silent no longer waits for the node's timeout** (33 s with the default of 30, measured on a real network on 2026-11-29). In a store whose `min_acks` is less than its nodes, a write is answered once `min_acks` nodes have the whole block and the others have had as long again as the write took (at least 2 s): a node still writing is left behind, its copy is queued, and until its own write ends the next writes, deletes and reads leave it out. The probe of the status page (`BLOBGATE_PROBE_SECONDS`) now leaves out a node that missed 2 probes in a row as well, so a node that went away is often found before a call meets it. A store that needs every node (`min_acks` 0) waits for every node as before. New metric `blobgate_nodes_left_behind_total`. Tests: `TestSilentNodeIsLeftBehind`, `TestProbeLeavesOutASilentNode`, `TestSlowNodeIsLeftBehindAndEndsWell`, `TestEveryNodeIsWaitedForWhenAllAreNeeded`.
+* **A write no longer waits for a node's answer about its room.** Every write asked the nodes how much room they have (one after the other, up to 3 s each) when the last answer was older than 5 s, so a silent node added 3 s to the first write after it went away. The last answer is now used and the nodes are asked again in the background, all at once; only the first write after a start waits. Test: `TestFreeDoesNotWaitForANodeThatHangs`.
+* The settings of the node timeouts were read and written without a lock by goroutines of earlier calls (a data race, found by a test under `-race`).
+
 ## [0.15.0] - 2026-11-29
 
 ### Added
