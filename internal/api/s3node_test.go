@@ -229,11 +229,8 @@ func TestRealS3NodeAwayAsMirrorNode(t *testing.T) {
 // (BLOBGATE_NODE_TIMEOUT_SECONDS, set to 5 s here); the other node serves them, and the copy for the silent node is queued.
 func TestRealSilentNodes(t *testing.T) {
 	good, silent := startSFTPGo(t, "good8"), startSFTPGo(t, "silent8")
-	old := store.NodeTimeout
-	store.NodeTimeout = 5 * time.Second
-	oldRe := store.ReopenAfter
-	store.ReopenAfter = 3 * time.Second
-	t.Cleanup(func() { store.NodeTimeout, store.ReopenAfter = old, oldRe })
+	t.Cleanup(store.SetNodeTimeout(5 * time.Second))
+	t.Cleanup(store.SetReopenAfter(3 * time.Second))
 	r := newRig(t, nil)
 	kinds := map[string]map[string]any{"webdav": silent.webdav(), "ftp": silent.ftp(), "sftp": silent.sftp()}
 	for name, n := range kinds {
@@ -355,9 +352,7 @@ func (p *slowProxy) pipe(dst, src net.Conn) {
 // words, in both cases within a bounded time.
 func TestRealSlowAndStalledLink(t *testing.T) {
 	good, far := startSFTPGo(t, "good9"), startSFTPGo(t, "far9")
-	old := store.NodeTimeout
-	store.NodeTimeout = 5 * time.Second
-	t.Cleanup(func() { store.NodeTimeout = old })
+	t.Cleanup(store.SetNodeTimeout(5 * time.Second))
 	proxy := startSlowProxy(t, fmt.Sprintf("127.0.0.1:%d", far.webdavP))
 	slow := map[string]any{"remote": fmt.Sprintf(":webdav,url='http://127.0.0.1:%d',vendor=other,user=u1:/blobs", proxy.port()), "secrets": map[string]string{"pass": "userpass123"}}
 	r := newRig(t, nil)

@@ -45,9 +45,8 @@ func startStallDAV(t *testing.T) *stallDAV {
 // A node that goes silent is waited for once. After that, writes, overwrites, deletes and reads go on without it, also when NodeBackoff is over (it is asked in the background and no caller
 // pays its timeout again); when it answers again it takes writes as before.
 func TestSilentNodeIsWaitedForOnce(t *testing.T) {
-	old, oldB := store.NodeTimeout, store.NodeBackoff
-	store.NodeTimeout, store.NodeBackoff = 2*time.Second, 7*time.Second
-	t.Cleanup(func() { store.NodeTimeout, store.NodeBackoff = old, oldB })
+	t.Cleanup(store.SetNodeTimeout(2 * time.Second))
+	t.Cleanup(store.SetNodeBackoff(7 * time.Second))
 	dav := startStallDAV(t)
 	r := newRig(t, nil)
 	if code, d := r.admin("PUT", "/v1/admin/stores/main", map[string]any{"kind": "mirror", "default": true, "min_acks": 1,
@@ -76,7 +75,7 @@ func TestSilentNodeIsWaitedForOnce(t *testing.T) {
 	}
 	time.Sleep(3 * time.Second) // past NodeTimeout: nothing that was asked of the node is still going on; inside NodeBackoff
 	quick("a write inside the backoff", put("b"))
-	time.Sleep(store.NodeBackoff)
+	time.Sleep(store.NodeBackoff())
 	quick("the first write after the backoff", put("c"))
 	quick("a second one", put("d"))
 	quick("an overwrite", put("kept"))

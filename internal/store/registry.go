@@ -90,9 +90,6 @@ type cached struct {
 	retryAt time.Time // not zero: a node could not be opened; at this time the nodes are opened again, in the background
 }
 
-// ReopenAfter is how long a store with a node that could not be opened is served as it is before the nodes are opened again.
-var ReopenAfter = 10 * time.Second
-
 // NewRegistry makes a registry over the database with the key the secrets are sealed under.
 func NewRegistry(db *rq.Client, key seal.Keys) *Registry {
 	return &Registry{DB: db, Key: key, cache: map[string]cached{}}
@@ -235,7 +232,7 @@ func (r *Registry) Load(ctx context.Context, name string) (*Mirror, error) {
 	r.mu.Unlock()
 	if ok && c.updated == updated {
 		if !c.retryAt.IsZero() && time.Now().After(c.retryAt) {
-			c.retryAt = time.Now().Add(ReopenAfter) // one request starts the new try
+			c.retryAt = time.Now().Add(ReopenAfter()) // one request starts the new try
 			r.mu.Lock()
 			r.cache[want] = c
 			r.mu.Unlock()
@@ -275,7 +272,7 @@ func (r *Registry) Load(ctx context.Context, name string) (*Mirror, error) {
 	r.mu.Lock()
 	c = cached{updated: updated, m: m}
 	if dead > 0 {
-		c.retryAt = time.Now().Add(ReopenAfter)
+		c.retryAt = time.Now().Add(ReopenAfter())
 	}
 	r.cache[want] = c
 	r.mu.Unlock()
@@ -309,7 +306,7 @@ func (r *Registry) reopen(parent context.Context, name string, row *rowCache, up
 	}
 	c := cached{updated: updated, m: m}
 	if dead > 0 {
-		c.retryAt = time.Now().Add(ReopenAfter)
+		c.retryAt = time.Now().Add(ReopenAfter())
 	}
 	r.cache[name] = c
 }
