@@ -219,9 +219,7 @@ func TestRealCephSilentAsMirrorNode(t *testing.T) {
 	m, silent := startCeph(t)
 	dav := startSFTPGo(t, "dav8")
 	r := newRig(t, nil)
-	old, oldRe := store.NodeTimeout, store.ReopenAfter
-	store.NodeTimeout = 5 * time.Second
-	t.Cleanup(func() { store.NodeTimeout, store.ReopenAfter = old, oldRe })
+	t.Cleanup(store.SetNodeTimeout(5 * time.Second))
 	node := map[string]any{"remote": fmt.Sprintf(":s3,provider=Ceph,endpoint='http://127.0.0.1:%d',region=us-east-1,env_auth=false,access_key_id=%s:%s/blobs", m.port, m.user, m.bucket),
 		"secrets": map[string]string{"secret_access_key": m.pass}}
 	if code, d := r.admin("PUT", "/v1/admin/stores/mix", map[string]any{"kind": "mirror", "default": true, "min_acks": 1, "nodes": []any{dav.webdav(), node}}); code != 200 {
@@ -272,7 +270,7 @@ func TestRealCephSilentAsMirrorNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	paused = false
-	time.Sleep(store.ReopenAfter)
+	time.Sleep(store.ReopenAfter())
 	w := r.worker("w8", func(cf *maint.Config) { cf.RetryBase = time.Second })
 	w.Lease(ctx, "repair")
 	for i := 0; i < 30 && r.dbCount("storage_repair") > 0; i++ {

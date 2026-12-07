@@ -32,15 +32,9 @@ type Node struct {
 	mkMu      sync.Mutex    // directories are made one at a time on a node: two writers that make the same parent at the same moment make some servers answer "file exists" (SFTP) and fail
 }
 
-// NodeBackoff is how long a node that failed a write or a read is left alone while others can serve: with a dead node every block of every write paid the whole timeout of the node again (a
-// write of 100 MiB with one dead node waited for twenty minutes). The copy for it is queued as before. When the time is over the node is asked on its own, in the background, and callers go
-// on without it until it has answered: a caller that was made to try it paid the whole timeout again, every NodeBackoff, for as long as the node was away. Only a write that cannot have
-// MinAcks without the node still takes it with it.
-var NodeBackoff = 10 * time.Second
-
 func (n *Node) failed() bool { return n.downUntil.Load() != 0 }
 func (n *Node) due() bool    { return n.failed() && time.Now().UnixNano() >= n.downUntil.Load() }
-func (n *Node) markDown()    { n.downUntil.Store(time.Now().Add(NodeBackoff).UnixNano()) }
+func (n *Node) markDown()    { n.downUntil.Store(time.Now().Add(NodeBackoff()).UnixNano()) }
 func (n *Node) markUp()      { n.downUntil.Store(0) }
 
 // askAgain lists the root of a failed node whose time is over, on its own: an answer makes the node well, a failure leaves it alone for another NodeBackoff. One call at a time.
@@ -50,7 +44,7 @@ func (n *Node) askAgain() {
 	}
 	go func() {
 		defer n.trying.Store(false)
-		ctx, cancel := context.WithTimeout(context.Background(), NodeTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), NodeTimeout())
 		defer cancel()
 		if _, err := n.F.List(ctx, ""); err != nil && !errors.Is(err, fs.ErrorDirNotFound) {
 			n.markDown()
@@ -256,7 +250,7 @@ func (m *Mirror) put(ctx context.Context, rel string, size int64, src io.Reader,
 				}
 				chunk := make([]byte, k)
 				copy(chunk, buf[:k])
-				timer := time.NewTimer(NodeTimeout / 2)
+				timer := time.NewTimer(NodeTimeout() / 2)
 				select {
 				case fo.lanes[i] <- chunk:
 					timer.Stop()
