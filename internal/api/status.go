@@ -132,6 +132,12 @@ func (s *Server) ProbeOnce(ctx context.Context) {
 			go func(n *store.Node, prev *probe) {
 				defer wg.Done()
 				p := probeNode(ctx, n, prev)
+				switch {
+				case p.fails >= store.ProbeDownAfter:
+					n.ProbeFailed()
+				case p.fails == 0:
+					n.ProbeAnswered()
+				}
 				mu.Lock()
 				next[key] = p
 				mu.Unlock()

@@ -25,6 +25,7 @@ var (
 	duration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "blobgate_request_duration_seconds", Help: "Time to answer a request, by route.",
 		Buckets: []float64{.001, .005, .02, .1, .5, 2, 10, 60}}, []string{"route"})
 	bytesTotal = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_bytes_total", Help: "Bytes of bodies received (in) and sent (out)."}, []string{"direction"})
+	leftBehind = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_nodes_left_behind_total", Help: "Nodes that a write was answered without while they were still writing (their copy is queued), by store."}, []string{"store"})
 	nodeErrors = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_node_errors_total", Help: "Operations that a node of a store failed, by store, node and operation."}, []string{"store", "node", "op"})
 	repairs    = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "blobgate_repair_tasks_total", Help: "Repair tasks worked, by result (done, failed)."}, []string{"result"})
 	swept      = prometheus.NewCounter(prometheus.CounterOpts{Name: "blobgate_swept_uploads_total", Help: "Uploads that never ended whose blocks were removed."})
@@ -44,7 +45,7 @@ var (
 )
 
 func init() {
-	Registry.MustRegister(requests, duration, bytesTotal, nodeErrors, repairs, queueErrs, swept, dedupObjs, dedupBytes, setsFreed, checkMade, refused, freeBytes, totalBytes, heldBlocks, heldWait, leaseHeld, lastBackup,
+	Registry.MustRegister(requests, duration, bytesTotal, nodeErrors, leftBehind, repairs, queueErrs, swept, dedupObjs, dedupBytes, setsFreed, checkMade, refused, freeBytes, totalBytes, heldBlocks, heldWait, leaseHeld, lastBackup,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 }
 
@@ -69,6 +70,9 @@ func statusClass(code int) string {
 
 // NodeError records an operation that a node failed.
 func NodeError(store, node, op string) { nodeErrors.WithLabelValues(store, node, op).Inc() }
+
+// NodesLeftBehind counts the nodes that a write was answered without while they were still writing.
+func NodesLeftBehind(store string, n int) { leftBehind.WithLabelValues(store).Add(float64(n)) }
 
 // Repair records a repair task that was done or failed.
 func Repair(done bool) {

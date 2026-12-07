@@ -37,17 +37,18 @@ A node that loses its network, on a real network (2026-11-29): the module (the i
 (`rclone serve webdav`, rclone 1.60.1) on a virtual machine of another host; the machine's virtual cable was pulled (Proxmox, `link_down=1`) under open connections. The calls through the S3 door with the AWS CLI, each time including its start
 (about 0.3 s), one run of each version, all calls done:
 
-| Call after the pull, in this order (15 s pauses between the groups) | 0.14.0 | 0.15.0 |
-|---|---|---|
-| first write, 100 kB | 33.4 s | 33.4 s |
-| the next one | 3.5 s | 0.3 s |
-| a write 15 s later | 11.3 s | 0.3 s |
-| 4 writes of 6 MB at once | 28 to 36 s | 0.4 to 0.5 s |
-| overwrite | 17.2 s | 0.4 s |
-| delete | 16.2 s | 0.4 s |
-| read | 14.7 s | 0.4 s |
-| 30 MB in parts | 19.2 s | 0.5 s |
+| Call after the pull, in this order (15 s pauses between the groups) | 0.14.0 | 0.15.0 | main, 2026-12-07 |
+|---|---|---|---|
+| first write, 100 kB | 33.4 s | 33.4 s | 2.3 s |
+| the next one | 3.5 s | 0.3 s | 0.3 s |
+| a write 15 s later | 11.3 s | 0.3 s | 0.3 s |
+| 4 writes of 6 MB at once | 28 to 36 s | 0.4 to 0.5 s | 0.4 s |
+| overwrite | 17.2 s | 0.4 s | 0.3 s |
+| delete | 16.2 s | 0.4 s | 0.3 s |
+| read | 14.7 s | 0.4 s | 0.3 s |
+| 30 MB in parts | 19.2 s | 0.5 s | 0.4 s |
 
+With the change after 0.15.0 (a node still writing is left behind once `min_acks` nodes have the block, the probe leaves out a node that missed 2 probes, the room is not asked while a write waits; the binary of the branch, the same stand, one run, 2026-12-07) the first write waited 2.0 s in the module (the least time a node is waited for once the others have the block) instead of the node's timeout; in another run with the first write 25 s after the pull, when the probe had already left the node out, it took 0.3 s (6 ms in the module). After the cable was back the node took a new write 7 to 8 s later, the repair queue (15 tasks) was empty 13 to 14 s later, and both nodes held the same 16 files with the same bytes.
 With 0.15.0, after the cable was back the node took a new write 8 s later (with the second write tried), the repair queue (17 tasks) was empty 14 s later, and both nodes then held the same 15 files with the same bytes; no error line in the log.
 **Not run:** `min_acks` 2, SFTP, FTP or S3 as the node that is cut, packet loss or delay, a cut in the middle of a large transfer.
 
