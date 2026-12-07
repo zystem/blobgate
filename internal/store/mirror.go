@@ -502,8 +502,16 @@ func (m *Mirror) Free(ctx context.Context) space.Info {
 	return info
 }
 
-// Check is the round trip of the admin call `:check`: write a block, read it back, delete it, make and remove a directory. It returns "" or what failed.
-func (m *Mirror) Check(ctx context.Context) string {
+// Check is the admin call `:check`: whether the bucket of an S3 node has versioning on (refused: no room would ever be freed), then the round trip: write a block, read it back, delete it, make
+// and remove a directory. It returns "" or what failed, and what only warns.
+func (m *Mirror) Check(ctx context.Context) (bad string, warnings []string) {
+	if bad, warnings = m.versioningCheck(ctx); bad != "" {
+		return bad, warnings
+	}
+	return m.roundTrip(ctx), warnings
+}
+
+func (m *Mirror) roundTrip(ctx context.Context) string {
 	body := []byte("blobgate store check")
 	rel := "_check/probe~check/0"
 	res, err := m.put(ctx, rel, int64(len(body)), bytesReader(body), false)

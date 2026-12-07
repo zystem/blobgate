@@ -151,7 +151,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, err)
 			return
 		}
-		if bad := m.Check(ctx); bad != "" {
+		bad, warnings := m.Check(ctx)
+		if bad != "" {
 			problem(w, 502, "storage_unreachable", bad)
 			return
 		}
@@ -162,7 +163,11 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 				kind = e.Cfg.Kind
 			}
 		}
-		writeJSON(w, 200, map[string]any{"ok": true, "name": name, "kind": kind})
+		out := map[string]any{"ok": true, "name": name, "kind": kind}
+		if len(warnings) > 0 {
+			out["warnings"] = warnings
+		}
+		writeJSON(w, 200, out)
 		return
 	case ":reconcile":
 		if r.Method != http.MethodPost {
@@ -253,7 +258,8 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "storage_unreachable", perr.Error())
 		return
 	}
-	if bad := m.Check(ctx); bad != "" {
+	bad, warnings := m.Check(ctx)
+	if bad != "" {
 		problem(w, 400, "storage_unreachable", bad)
 		return
 	}
@@ -266,5 +272,9 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_request", why)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"name": name, "checked": true})
+	out := map[string]any{"name": name, "checked": true}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	writeJSON(w, 200, out)
 }
