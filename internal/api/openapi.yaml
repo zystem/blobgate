@@ -370,7 +370,7 @@ paths:
       requestBody:
         content: {application/json: {schema: {$ref: "#/components/schemas/StoreSettings"}}}
       responses:
-        "200": {description: "{name, checked: true}"}
+        "200": {description: "{name, checked: true, warnings?}"}
         "400": {description: invalid_request, storage_unreachable (the message says what the store lacks)}
         "401": {$ref: "#/components/responses/Unauthorized"}
     delete:
@@ -387,9 +387,9 @@ paths:
       security: [{adminToken: []}]
       parameters: [{name: name, in: path, required: true, schema: {type: string}}]
       responses:
-        "200": {description: "{ok: true, name, kind}"}
+        "200": {description: "{ok: true, name, kind, warnings?}: warnings is a list of lines when a bucket has versioning suspended or its versioning could not be read"}
         "404": {description: no_such_store}
-        "502": {description: storage_unreachable}
+        "502": {description: "storage_unreachable: the round trip failed, or the bucket of an S3 node has versioning on"}
   /v1/admin/stores/{name}:default:
     post:
       summary: make it the default store
