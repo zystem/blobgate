@@ -3,12 +3,15 @@ package rq
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // a stand-in for rqlite: it answers what the module has to tell apart
@@ -107,5 +110,101 @@ func TestWrongCellTypeIsAnError(t *testing.T) {
 		if (err == nil) != ok || (err != nil && !IsDB(err)) {
 			t.Errorf("%s: %v", answer, err)
 		}
+	}
+}
+
+// A write is sent again only when the database surely did not run it: rqlite answered that it has no leader. Every other failure may come after a first try that the leader ran (rqlite's node
+// tries at least twice by itself when it sends a call on), so it is not sent again. A read is sent again on any failure of the database, but not on an error of its statement. The answers are the
+// words rqlite 10.5.1 gives (seen in TestRqliteLeaderIsKilled of cmd/blobgate).
+func TestWhatIsSentAgain(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		answer      func(w http.ResponseWriter)
+		write, read bool // sent again
+	}{
+		{"no leader (503)", func(w http.ResponseWriter) { http.Error(w, "leader not found", http.StatusServiceUnavailable) }, true, true},
+		{"the leader cannot be reached", func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"results":[],"error":"dial tcp 172.29.0.3:4002: connect: connection refused"}`)
+		}, false, true},
+		{"the name of the leader does not resolve", func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"results":[],"error":"dial tcp: lookup rq-1 on 127.0.0.11:53: server misbehaving"}`)
+		}, false, true},
+		{"not leader", func(w http.ResponseWriter) { _, _ = io.WriteString(w, `{"results":[],"error":"not leader"}`) }, false, true},
+		{"leadership lost while committing", func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"results":[],"error":"leadership lost while committing log"}`)
+		}, false, true},
+		{"HTTP 500", func(w http.ResponseWriter) { http.Error(w, "boom", 500) }, false, true},
+		{"an error of the statement", func(w http.ResponseWriter) {
+			_, _ = io.WriteString(w, `{"results":[{"error":"UNIQUE constraint failed"}]}`)
+		}, false, false},
+	} {
+		for _, read := range []bool{false, true} {
+			want := c.write
+			if read {
+				want = c.read
+			}
+			t.Run(fmt.Sprintf("%s, read %v", c.name, read), func(t *testing.T) {
+				var calls atomic.Int32
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Query().Get("timeout") != forwardTimeout {
+						t.Errorf("the call gives rqlite no timeout: %s", r.URL)
+					}
+					if calls.Add(1) <= 2 {
+						c.answer(w)
+						return
+					}
+					if read {
+						_, _ = io.WriteString(w, `{"results":[{"values":[[1]]}]}`)
+					} else {
+						_, _ = io.WriteString(w, `{"results":[{"rows_affected":1}]}`)
+					}
+				}))
+				defer srv.Close()
+				before := Retries()
+				var err error
+				if read {
+					_, err = New(srv.URL).Query(context.Background(), S("SELECT 1"))
+				} else {
+					_, err = New(srv.URL).Exec(context.Background(), true, S("UPDATE t SET refs = refs + 1"))
+				}
+				if want {
+					if err != nil || calls.Load() != 3 || Retries()-before != 2 {
+						t.Fatalf("%v, %d calls, %d retries: want the third to go through", err, calls.Load(), Retries()-before)
+					}
+				} else if err == nil || !IsDB(err) || calls.Load() != 1 || Retries() != before {
+					t.Fatalf("%v, %d calls: want one call and its error", err, calls.Load())
+				}
+			})
+		}
+	}
+}
+
+// A database that keeps having no leader is given up after RetryFor, and a cancelled call stops at once.
+func TestRetriesEnd(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "leader not found", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	t0 := time.Now()
+	_, err := New(srv.URL).Query(context.Background(), S("SELECT 1"))
+	if took := time.Since(t0); err == nil || !IsDB(err) || took > RetryFor+time.Second || took < RetryFor-time.Second {
+		t.Fatalf("%v after %v, want an error after about %v", err, took, RetryFor)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	t0 = time.Now()
+	if _, err := New(srv.URL).Query(ctx, S("SELECT 1")); err == nil || time.Since(t0) > time.Second {
+		t.Fatalf("%v after %v with a context that ended", err, time.Since(t0))
+	}
+}
+
+// No connection could be made: nothing was sent, so it is sent again (here to an address that never answers, until RetryFor).
+func TestNoConnectionIsNotRun(t *testing.T) {
+	_, err := New("http://127.0.0.1:1").Exec(context.Background(), true, S("INSERT 1"))
+	if err == nil || !IsDB(err) {
+		t.Fatal(err)
+	}
+	if !notRun(&Error{"HTTP 503: leader not found"}) || notRun(context.Canceled) || notRun(&Error{"dial tcp 10.0.0.3:4002: connect: connection refused"}) {
+		t.Fatal("notRun")
 	}
 }

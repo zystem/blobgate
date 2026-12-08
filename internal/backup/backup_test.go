@@ -10,68 +10,29 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
-	mrand "math/rand/v2"
-	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/zystem/blobgate/internal/rqtest"
 	"github.com/zystem/blobgate/internal/store"
 )
 
-// A port for a server of a test: free now, and below the range the kernel takes the ports of outgoing connections from (32768 and up), so that a connection of another test cannot take it before it is
-// used. The packages of tests run side by side and each has its own stretch: here 27000..29999.
-var (
-	portMu sync.Mutex
-	portAt = mrand.IntN(3000)
-)
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	portMu.Lock()
-	defer portMu.Unlock()
-	for range 3000 {
-		portAt++
-		p := 27000 + portAt%3000
-		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", p)); err == nil {
-			l.Close()
-			return p
-		}
-	}
-	t.Fatal("no free port")
-	return 0
-}
-
+// startRqlite starts a cluster of two rqlite nodes of the test's own and gives the address in front of it (internal/rqtest): never a single node, which has no forwarding to a leader.
 func startRqlite(t *testing.T) string {
 	if os.Getenv("BLOBGATE_DOCKER_TESTS") != "1" {
 		t.Skip("BLOBGATE_DOCKER_TESTS=1 runs the tests with a real rqlite")
 	}
-	name := fmt.Sprintf("blobgate-test-rq-%d", os.Getpid())
-	port := freePort(t)
-	out, err := exec.Command("docker", "run", "-d", "--name", name, "-p", fmt.Sprintf("127.0.0.1:%d:4001", port), "--tmpfs", "/rqlite/file:rw,size=512m,mode=1777", "rqlite/rqlite", "-fk", "-disco-mode=").CombinedOutput()
+	c, err := rqtest.Start(rqtest.Options{Nodes: 2})
 	if err != nil {
-		t.Skipf("docker could not start rqlite: %v %s", err, out)
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
-	url := fmt.Sprintf("http://127.0.0.1:%d", port)
-	for i := 0; i < 60; i++ {
-		time.Sleep(500 * time.Millisecond)
-		if resp, err := http.Get(url + "/readyz"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				return url
-			}
-		}
-	}
-	t.Fatal("rqlite did not come up")
-	return ""
+	t.Cleanup(c.Close)
+	return c.URL
 }
 
 func post(t *testing.T, url, path string, body any) []byte {

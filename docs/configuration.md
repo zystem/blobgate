@@ -13,7 +13,7 @@ accepted; `blobgate token` makes `v2`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BLOBGATE_RQLITE_URL` | required | The rqlite that holds the records (`http://host:4001`). The program waits for it up to two minutes at start. |
+| `BLOBGATE_RQLITE_URL` | required | The rqlite that holds the records (`http://host:4001`). The program waits for it up to two minutes at start. For a cluster of rqlite give one address that reaches every node, such as a Service of Kubernetes whose readiness probe is rqlite's `/readyz`; any node sends a write on to the leader. A call to the database is given up after 8 s (`503 database_unavailable`). A read that failed, and a write that surely did not run (no connection could be made, or rqlite answered that it has no leader), are sent again for up to 3 s first (`blobgate_database_retries_total`); other writes are not, so a write that was open when the leader of rqlite died may be answered `503` and is sent again by the client (whether it was applied is not known). Not settable. |
 | `BLOBGATE_TENANTS` | required, or `BLOBGATE_TOKEN` | `001=<secret>;002=<secret>`: the tenants served and the secret each signs its calls with (at least 16 characters; random, as `openssl rand -hex 32` makes it, not a word or a phrase). A tenant is 1..64 of lowercase letters, digits, `-` and `_` (a name as `acme`, or a number as `001`). |
 | `BLOBGATE_TOKEN`, `BLOBGATE_TENANT` | none; tenant `default` (`001` when only the old name `CINIM_STORAGE_TOKEN` is set) | One tenant in short: the secret and the tenant. Used only when `BLOBGATE_TENANTS` is empty. |
 | `BLOBGATE_ADMIN_TOKEN` | required | The token of the admin API and `/metrics` (at least 16 characters; random, as `openssl rand -hex 32` makes it). |

@@ -5,6 +5,14 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* **The tests run on a cluster of rqlite, never on a single node** (a single node has no forwarding to a leader and no election): CI and `go run ./tools/rqcluster` start three nodes and one address in front of them that sends each connection to a ready node in turn, the tests of the program as a process and of the backups start two nodes of their own (`internal/rqtest`), and the tests of the API refuse an address that names a single node.
+
+### Fixed
+* **A write could remove the blocks of the object it had just fixed.** rqlite's node that sends a call on to the leader tries it at least twice by itself; when the first try was applied and lost its answer, the second was refused (the upload row was gone) and a write in one call took that as "not fixed", answered `404 no_such_upload` and removed the blocks: the object, or the version it replaced, could no longer be read. The blocks are now removed only when the database says the object is not the one written, and such a write is answered `503`. Test: `TestACommitAppliedTwiceKeepsTheObject` (fails before the change).
+* **A call to the database is given up after 8 s instead of 15 s**, and rqlite is told to give up sending a call on to the leader after 6 s (its own default is 30 s). When the leader of a cluster of rqlite was killed, the calls that were open waited 15 s and were refused.
+* **Calls that the database did not run are sent again for up to 3 s**: a read on any failure of the database, a write only when no connection could be made or rqlite answered that it has no leader (any other answer may follow a try that rqlite's node made by itself and that the leader ran). New metric `blobgate_database_retries_total`. Tests: `TestWhatIsSentAgain`, `TestRqliteLeaderIsKilled` (three rqlite nodes in Docker, two replicas, the leader killed under writes and started again 22 to 24 s later: in eight runs every write sent after the kill succeeded, the first 1.4 to 2.9 s after it; 0 to 8 writes of about 3,000 a run, open at the kill or answered with an error after a try of rqlite's own, were refused; no acknowledged write was lost).
+
 ## [0.16.0] - 2026-12-08
 
 ### Changed

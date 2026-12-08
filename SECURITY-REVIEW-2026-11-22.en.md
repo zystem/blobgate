@@ -51,7 +51,7 @@ A sweep that died after it had claimed an upload and before it had written down 
 
 The tests of rows 2, 6 and the last were added after 0.14.0; they are in the sources from 0.15.0 on.
 
-Not verified by any of this: external storage services under failure beyond the above, multi-node Raft failover, timing side channels. The Ceph tests were not run for the changes of 0.13.0 to 0.14.0 on the machine of the author, and CI skips them.
+Not verified by any of this: external storage services under failure beyond the above, timing side channels. Multi-node Raft failover: a cluster of three rqlite nodes whose leader is killed under writes was run on 2026-12-09 ([docs/status.md](docs/status.md)); a partition of the network, the loss of a majority and nodes on different machines were not. The Ceph tests were not run for the changes of 0.13.0 to 0.14.0 on the machine of the author, and CI skips them.
 
 ## Priority findings and acceptance criteria
 

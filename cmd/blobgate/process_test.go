@@ -37,6 +37,7 @@ import (
 
 	"github.com/zystem/blobgate/internal/auth"
 	"github.com/zystem/blobgate/internal/rq"
+	"github.com/zystem/blobgate/internal/rqtest"
 )
 
 const (
@@ -67,28 +68,17 @@ func freePort(t *testing.T) int {
 	return 0
 }
 
+// startRqlite starts a cluster of two rqlite nodes of the test's own and gives the address in front of it (internal/rqtest): never a single node, which has no forwarding to a leader.
 func startRqlite(t *testing.T) string {
 	if os.Getenv("BLOBGATE_DOCKER_TESTS") != "1" {
 		t.Skip("BLOBGATE_DOCKER_TESTS=1 runs the tests of the program as a process")
 	}
-	name := fmt.Sprintf("blobgate-test-proc-rq-%d", os.Getpid())
-	port := freePort(t)
-	if out, err := exec.Command("docker", "run", "-d", "--name", name, "-p", fmt.Sprintf("127.0.0.1:%d:4001", port), "--tmpfs", "/rqlite/file:rw,size=512m,mode=1777", "rqlite/rqlite", "-fk", "-disco-mode=").CombinedOutput(); err != nil {
-		t.Skipf("docker could not start rqlite: %v %s", err, out)
+	c, err := rqtest.Start(rqtest.Options{Nodes: 2})
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })
-	url := fmt.Sprintf("http://127.0.0.1:%d", port)
-	for i := 0; i < 60; i++ {
-		time.Sleep(500 * time.Millisecond)
-		if resp, err := http.Get(url + "/readyz"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				return url
-			}
-		}
-	}
-	t.Fatal("rqlite did not come up")
-	return ""
+	t.Cleanup(c.Close)
+	return c.URL
 }
 
 var builtBinary string
