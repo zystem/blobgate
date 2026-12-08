@@ -97,7 +97,7 @@ Run on 2026-11-13 with the image of this repository, as shown (the date, the tag
 | the image `ghcr.io/zystem/blobgate:<version>` | production | linux/amd64 and linux/arm64; static program, no shell, user 65532, works with a read-only root; the module writes nothing to a disk |
 | the chart `oci://ghcr.io/zystem/charts/blobgate` (`helm install blobgate oci://ghcr.io/zystem/charts/blobgate --version <version> -f values.yaml`) | a cluster | [charts/blobgate/values.yaml](charts/blobgate/values.yaml) says every value; `rqliteUrl` and a Secret (or `secrets`) are needed |
 | the program from the [releases](https://github.com/zystem/blobgate/releases) | a workstation, a VM | `blobgate_<version>_linux_<arch>.tar.gz` with `checksums.txt` |
-| `docker build .` or `go build ./cmd/blobgate` (Go 1.26) | tests, changes | `go test ./...` skips what needs Docker or rqlite unless `BLOBGATE_RQLITE_URL` and `BLOBGATE_DOCKER_TESTS=1` are set |
+| `docker build .` or `go build ./cmd/blobgate` (Go 1.26) | tests, changes | `go test ./...` skips what needs Docker or rqlite unless `BLOBGATE_RQLITE_URL` (a cluster: `go run ./tools/rqcluster`) and `BLOBGATE_DOCKER_TESTS=1` are set |
 
 ## Uninstall
 

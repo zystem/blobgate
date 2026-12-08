@@ -72,8 +72,10 @@ Run: the commands above against a real rqlite and two `local` nodes; the start o
 afterwards); in the tests (`internal/backup`, with Docker): a database of 14 MiB of random data in several blocks, restored and compared by digest; a block damaged on one node (read from the other) and on both
 (the restore stops, the database is untouched); a wrong key; sealed read as plain and the opposite; the removal of old backups and of a backup that was cut off; no backup at all.
 
-Not run: nodes of FTP, WebDAV or SFTP for the backups (they are the same code as the stores', which were); a database of gigabytes; a rqlite of several nodes (the load goes to the address in
-`BLOBGATE_RQLITE_URL`; it must reach the leader); the repair of a node that missed a block of a backup (a backup that two nodes took and one lost is read from the other; nothing copies it back yet).
+Since 2026-12-09 the tests of `internal/backup` run on a cluster of two rqlite nodes through one address that sends each connection to the nodes in turn (`internal/rqtest`), and pass; which node took
+the backup (`/db/backup`) or the load into an empty database (`/db/load`) was not recorded, so a backup asked of a follower is not shown to work by them.
+
+Not run: nodes of FTP, WebDAV or SFTP for the backups (they are the same code as the stores', which were); a database of gigabytes; a backup or a restore while the leader of rqlite changes; the repair of a node that missed a block of a backup (a backup that two nodes took and one lost is read from the other; nothing copies it back yet).
 
 ## Why it is made like this
 

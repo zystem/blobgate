@@ -573,11 +573,14 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, m *store.Mirr
 	}
 	if err := s.commit(ctx, m, full, gen, total, blockSize, blocks, plain, digest, md5sum, enc, om, cond); err != nil {
 		// the blocks are removed only when the generation is surely not the object's: an error of the database says nothing of whether the transaction was applied (a change of leader answers with an
-		// error after the commit), and removing the blocks of a generation that is live would lose the object
-		if errors.Is(err, errUploadGone) || s.surelyNotCommitted(ctx, m, full, gen) {
+		// error after the commit), and removing the blocks of a generation that is live would lose the object. The same holds for a missing upload row: rqlite's node that sends a call on to the
+		// leader tries it twice by itself, so the transaction may have been applied by the first try and refused by the second, whose upload row the first had removed.
+		if s.surelyNotCommitted(ctx, m, full, gen) {
 			s.purge(ctx, m, full, gen)
 			_, _ = s.DB.Exec(context.WithoutCancel(ctx), true, rq.S("DELETE FROM storage_uploads WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen),
 				rq.S("DELETE FROM storage_parts WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen))
+		} else if errors.Is(err, errUploadGone) {
+			err = &rq.Error{Msg: "the upload row was gone when the object was fixed, and the object may have been written by an earlier try of the same call"}
 		}
 		s.fail(w, err)
 		return

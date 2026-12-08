@@ -27,4 +27,5 @@ Reference page. `GET /metrics` on the main port with the admin token, or on `BLO
 | `blobgate_lease_held` | gauge | name | 1 while this replica holds the lease of a job (`repair`). |
 | `blobgate_last_backup_timestamp_seconds` | gauge | | When this replica wrote the last backup of the database. |
 | `blobgate_database_up` | gauge | | 1 when the database answered the last time it was asked (read at most every 15 s). |
+| `blobgate_database_retries_total` | counter | | Calls to the database sent again: a read that failed, or a write that surely did not run (no connection could be made, or rqlite had no leader). A call is sent again for up to 3 s. A rise during a change of leader of rqlite is expected; a rise without one means a node of rqlite is unreachable. |
 | `go_*`, `process_*` | | | The runtime and the process (memory, file descriptors). |

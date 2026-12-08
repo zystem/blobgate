@@ -40,12 +40,14 @@ var (
 	heldBlocks = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "blobgate_held_blocks", Help: "Places of BLOBGATE_HELD_BLOCKS taken now, by kind (read, write)."}, []string{"kind"})
 	heldWait   = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "blobgate_held_wait_seconds", Help: "Time a call that found no free place waited for one, by kind.",
 		Buckets: []float64{.01, .1, 1, 5, 15, 30, 120}}, []string{"kind"})
-	leaseHeld  = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "blobgate_lease_held", Help: "1 while this replica holds the lease of a job (repair, backup)."}, []string{"name"})
+	leaseHeld = prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "blobgate_lease_held", Help: "1 while this replica holds the lease of a job (repair, backup)."}, []string{"name"})
+	dbRetries = prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "blobgate_database_retries_total", Help: "Calls to the database sent again: a read that failed, or a write that surely did not run (no connection, or no leader)."},
+		func() float64 { return float64(rq.Retries()) })
 	lastBackup = prometheus.NewGauge(prometheus.GaugeOpts{Name: "blobgate_last_backup_timestamp_seconds", Help: "When the last backup of the database by this replica was written."})
 )
 
 func init() {
-	Registry.MustRegister(requests, duration, bytesTotal, nodeErrors, leftBehind, repairs, queueErrs, swept, dedupObjs, dedupBytes, setsFreed, checkMade, refused, freeBytes, totalBytes, heldBlocks, heldWait, leaseHeld, lastBackup,
+	Registry.MustRegister(dbRetries, requests, duration, bytesTotal, nodeErrors, leftBehind, repairs, queueErrs, swept, dedupObjs, dedupBytes, setsFreed, checkMade, refused, freeBytes, totalBytes, heldBlocks, heldWait, leaseHeld, lastBackup,
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 }
 

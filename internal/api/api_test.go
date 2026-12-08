@@ -25,6 +25,7 @@ import (
 	"github.com/zystem/blobgate/internal/auth"
 	"github.com/zystem/blobgate/internal/db"
 	"github.com/zystem/blobgate/internal/rq"
+	"github.com/zystem/blobgate/internal/rqtest"
 	"github.com/zystem/blobgate/internal/seal"
 	"github.com/zystem/blobgate/internal/store"
 )
@@ -48,6 +49,9 @@ func newRig(t *testing.T, mut func(*Config)) *rig {
 	url := os.Getenv("BLOBGATE_RQLITE_URL")
 	if url == "" {
 		t.Skip("BLOBGATE_RQLITE_URL is not set")
+	}
+	if n, err := rqtest.Size(url); err != nil || n < 2 {
+		t.Fatalf("BLOBGATE_RQLITE_URL must be a cluster of at least two rqlite nodes (a single node has no forwarding to a leader): it says %d nodes (%v); start one with go run ./tools/rqcluster", n, err)
 	}
 	c := rq.New(url)
 	ctx := context.Background()

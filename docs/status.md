@@ -1,6 +1,6 @@
 # Status of the Go module (2026-11-12)
 
-Built and tested (`go test -race ./...` with `BLOBGATE_RQLITE_URL`; without it the API tests skip): the tokens (`internal/auth`, vectors from the Nim code), the sealing (`internal/seal`), the key layout
+Built and tested (`go test -race ./...` with `BLOBGATE_RQLITE_URL`, a cluster of three rqlite nodes since 2026-12-09 (`tools/rqcluster`; before, a single node); without it the API tests skip): the tokens (`internal/auth`, vectors from the Nim code), the sealing (`internal/seal`), the key layout
 (`internal/layout`), the rqlite client and tables (`internal/rq`, `internal/db`), stores and mirrors over rclone (`internal/store`), the core API, the port for shims and the admin API (`internal/api`),
 the repair queue, the check of the inventory (size, or deep: the digest), the sweep of the blocks of uploads that never ended and the lease of the replica that does them (`internal/maint`), the program
 (`cmd/blobgate`; SIGTERM lets go of the lease, checked by hand). Run against `local` nodes, and (`BLOBGATE_DOCKER_TESTS=1`, Docker, the image `drakkan/sftpgo`) against real WebDAV, FTP and SFTP servers: a mirror of WebDAV + FTP, of WebDAV + FTP + SFTP, a node that goes away and comes back, a node that loses its disk, names that a node could trip on (space, trailing dot, unicode, a 250-byte segment, `:*?`, case), 24 writers under one parent directory; and a real Garage (S3) through rclone, with the room taken from its metrics. Passed on 2026-11-12.
@@ -51,6 +51,21 @@ A node that loses its network, on a real network (2026-11-29): the module (the i
 With the change of 0.16.0 (a node still writing is left behind once `min_acks` nodes have the block, the probe leaves out a node that missed 2 probes, the room is not asked while a write waits; the binary of the branch, the same stand, one run, 2026-12-07) the first write waited 2.0 s in the module (the least time a node is waited for once the others have the block) instead of the node's timeout; in another run with the first write 25 s after the pull, when the probe had already left the node out, it took 0.3 s (6 ms in the module). After the cable was back the node took a new write 7 to 8 s later, the repair queue (15 tasks) was empty 13 to 14 s later, and both nodes held the same 16 files with the same bytes.
 With 0.15.0, after the cable was back the node took a new write 8 s later (with the second write tried), the repair queue (17 tasks) was empty 14 s later, and both nodes then held the same 15 files with the same bytes; no error line in the log.
 **Not run:** `min_acks` 2, SFTP, FTP or S3 as the node that is cut, packet loss or delay, a cut in the middle of a large transfer.
+
+A cluster of three rqlite nodes whose leader is killed (2026-12-09, main after 0.16.0, `TestRqliteLeaderIsKilled`, `BLOBGATE_DOCKER_TESTS=1`): rqlite 10.5.1 in Docker on one machine, each node
+keeping its data in its container; the module reaches them through one address that sends each connection to a ready node in turn (as a Service of Kubernetes with a readiness probe on `/readyz`);
+two replicas; four writers in a loop, each reading back its previous object through the other replica; the leader killed (`docker kill`) and started again 22 to 24 s later. Eight runs, all passed:
+
+| | |
+|---|---|
+| a new leader after the kill | 1.5 to 3.1 s |
+| writes sent one by one in the 10 s after the kill (50 a run) | all 400 succeeded, the first 1.4 to 2.9 s after the kill |
+| writes of the load refused (`503`), of about 3,000 a run | 0 to 8 |
+| the longest write answered after the kill | 1.7 to 8.1 s (8.1 s: a call that was open at the kill, given up after 8 s) |
+| an acknowledged object that did not read back whole | none |
+| a refused write whose object was there after all, and whole | 0 to 4 a run |
+
+The refused writes are those whose call was open at the kill, or whose call rqlite answered with an error after a try it made by itself (see `notRun` in `internal/rq`): whether they were applied is not known, and some were. Before the change that came with the test, the calls that were open at the kill waited 15 s, and the writes in the first 2 s were refused; sending a write again on such an error ran it twice ("UNIQUE constraint failed"), and a write in one call whose commit had been applied by rqlite's own second try removed the blocks of its object (`TestACommitAppliedTwiceKeepsTheObject`). **Not run:** the nodes on different machines or in Kubernetes, a partition of the network between them, the loss of two nodes (no majority), a follower killed, a slow disk, rqlite with TLS or authentication.
 
 Not built yet: the Nim process tests against this binary (they start Caddy nodes, which this module does not use); tests with servers other than SFTPGo, Garage, MinIO, SeaweedFS and Ceph (the error words of a full disk are matched by text and are known only from the documentation of the protocols); speed and memory;
 the pipeline (CiNim's `.ci/pipeline.lua`) and the chart; the end of the pass on SIGTERM waits for the pass in progress (a long pass delays the stop).

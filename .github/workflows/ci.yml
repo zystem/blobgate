@@ -6,10 +6,6 @@ on:
   workflow_call:
 permissions:
   contents: read
-env:
-  # renovate: datasource=docker depName=rqlite/rqlite
-  RQLITE_IMAGE: rqlite/rqlite:10.5.1
-
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -21,14 +17,17 @@ jobs:
         with:
           go-version-file: go.mod
       - run: test -z "$(gofmt -l .)"
-      - name: rqlite
+      # three rqlite nodes and one address in front of them that sends each connection to a ready node in turn (as a Service of Kubernetes): never a single node, which has no forwarding to
+      # a leader and no election (internal/rqtest)
+      - name: rqlite, a cluster of three
         run: |
-          docker run -d --name rq -p 127.0.0.1:4001:4001 --tmpfs /rqlite/file:rw,size=512m,mode=1777 "$RQLITE_IMAGE" -fk -disco-mode=
-          for _ in $(seq 1 60); do curl -fs http://127.0.0.1:4001/readyz >/dev/null && exit 0; sleep 1; done
-          docker logs rq; exit 1
+          go build -o "$RUNNER_TEMP/rqcluster" ./tools/rqcluster
+          nohup "$RUNNER_TEMP/rqcluster" -nodes 3 -listen 127.0.0.1:4001 > "$RUNNER_TEMP/rqcluster.log" 2>&1 &
+          for _ in $(seq 1 120); do curl -fs http://127.0.0.1:4001/readyz >/dev/null && { cat "$RUNNER_TEMP/rqcluster.log"; exit 0; }; sleep 1; done
+          cat "$RUNNER_TEMP/rqcluster.log"; exit 1
       - run: go vet ./...
       # the coverage gate is for the program; cmd/bench is a load generator, tested by use and not counted
-      - name: "tests, with the real servers (SFTPGo, Garage, a rqlite for the backups) and the program killed with SIGKILL"
+      - name: "tests, with the real servers (SFTPGo, Garage, rqlite clusters of their own) and the program killed with SIGKILL"
         env:
           BLOBGATE_RQLITE_URL: http://127.0.0.1:4001
           BLOBGATE_DOCKER_TESTS: "1"

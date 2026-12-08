@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -19,9 +21,41 @@ type Client struct {
 	http *http.Client
 }
 
+const (
+	// CallTimeout is the most a call to the database may take. A node that died with the call open (no answer and no reset) is given up after it: the caller answers 503 instead of hanging. It
+	// was 15 s up to 0.16.0.
+	CallTimeout = 8 * time.Second
+	// forwardTimeout is what rqlite is given for a call that its node sends on to the leader (`timeout`; rqlite's own default is 30 s): less than CallTimeout, so that rqlite says why first.
+	forwardTimeout = "6s"
+	// RetryFor is how long a call that the database did not run (see notRun), or a read, is sent again: about an election of rqlite (its election timeout is 1 s by default; 1.8 to 2.4 s were measured).
+	RetryFor = 3 * time.Second
+)
+
+var retries atomic.Int64
+
+// Retries is the number of calls sent again since the start (see post).
+func Retries() int64 { return retries.Load() }
+
 // New makes a client for the base URL (http://host:4001).
 func New(base string) *Client {
-	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: 15 * time.Second}}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = (&net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	return &Client{base: strings.TrimRight(base, "/"), http: &http.Client{Timeout: CallTimeout, Transport: tr}}
+}
+
+// notRun says whether a failed call certainly did not run, so that sending it again cannot do it twice (a transaction too): no connection to the database could be made, or rqlite answered that it
+// has no leader (its node did not run the call and sent it nowhere).
+//
+// Nothing else is: a node of rqlite that sends a call on to the leader tries at least twice by itself (cluster.Client.retry in rqlite 10.5.1, `max(1, retries)`), first over a connection of its
+// pool and then over a new one, so an answer such as "dial tcp 10.0.0.3:4002: connect: connection refused" or "not leader" may come after a first try that the leader did run. Sending a write
+// again on such an answer did run it twice (TestRqliteLeaderIsKilled of cmd/blobgate, 2026-12-09: "UNIQUE constraint failed" on the second insert of a row).
+func notRun(err error) bool {
+	var op *net.OpError
+	if errors.As(err, &op) && op.Op == "dial" {
+		return true
+	}
+	var e *Error
+	return errors.As(err, &e) && strings.Contains(e.Msg, "leader not found")
 }
 
 // Stmt is one statement with its parameters.
@@ -48,49 +82,78 @@ func (s Stmt) encode() any {
 	return append([]any{s.SQL}, s.Args...)
 }
 
-func (c *Client) post(ctx context.Context, path string, stmts []Stmt) ([]json.RawMessage, error) {
+// post sends the statements, and sends them again for up to RetryFor while the database answers that it did not run them (an election, a node that is gone). A query (read) changes nothing,
+// so it is sent again on any failure of the database within that time, but not on an error of its statement.
+func (c *Client) post(ctx context.Context, path string, read bool, stmts []Stmt) ([]json.RawMessage, error) {
 	enc := make([]any, len(stmts))
 	for i, s := range stmts {
 		enc[i] = s.encode()
 	}
 	body, _ := json.Marshal(enc)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(body))
+	sep := "?"
+	if strings.Contains(path, "?") {
+		sep = "&"
+	}
+	url := c.base + path + sep + "timeout=" + forwardTimeout
+	start, pause := time.Now(), 100*time.Millisecond
+	for {
+		res, ofStatement, err := c.once(ctx, url, body)
+		again := notRun(err) || read && err != nil && !ofStatement && ctx.Err() == nil
+		if err == nil || !again || time.Since(start)+pause > RetryFor {
+			if err != nil && !IsDB(err) {
+				err = &Error{err.Error()}
+			}
+			return res, err
+		}
+		retries.Add(1)
+		select {
+		case <-ctx.Done():
+			return nil, &Error{err.Error()}
+		case <-time.After(pause):
+		}
+		pause = min(2*pause, 500*time.Millisecond)
+	}
+}
+
+// once sends the call one time. ofStatement says that the error is one of a statement (its SQL or a constraint), which the database answered.
+func (c *Client) once(ctx context.Context, url string, body []byte) (res []json.RawMessage, ofStatement bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, &Error{err.Error()}
+		return nil, false, err // a *url.Error; notRun looks into it for a failed dial
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
-		return nil, &Error{err.Error()}
+		return nil, false, &Error{err.Error()}
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, &Error{fmt.Sprintf("HTTP %d: %.200s", resp.StatusCode, data)}
+		return nil, false, &Error{fmt.Sprintf("HTTP %d: %.200s", resp.StatusCode, data)}
 	}
 	var out struct {
 		Results []json.RawMessage `json:"results"`
 		Error   string            `json:"error"`
 	}
 	if err := json.Unmarshal(data, &out); err != nil {
-		return nil, &Error{err.Error()}
+		return nil, false, &Error{err.Error()}
 	}
 	// 200 is not success: during a change of leader rqlite answers {"results":[],"error":"..."} with 200
 	if out.Error != "" {
-		return nil, &Error{out.Error}
+		return nil, false, &Error{out.Error}
 	}
 	for _, r := range out.Results {
 		var e struct {
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(r, &e) == nil && e.Error != "" {
-			return nil, &Error{e.Error}
+			return nil, true, &Error{e.Error}
 		}
 	}
-	return out.Results, nil
+	return out.Results, false, nil
 }
 
 // Exec runs statements; with tx they are one transaction. It returns the number of rows affected by each.
@@ -99,7 +162,7 @@ func (c *Client) Exec(ctx context.Context, tx bool, stmts ...Stmt) ([]int64, err
 	if tx {
 		path += "?transaction"
 	}
-	res, err := c.post(ctx, path, stmts)
+	res, err := c.post(ctx, path, false, stmts)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +185,7 @@ func (c *Client) Query(ctx context.Context, s Stmt) (Rows, error) { return c.que
 func (c *Client) QueryWeak(ctx context.Context, s Stmt) (Rows, error) { return c.query(ctx, "weak", s) }
 
 func (c *Client) query(ctx context.Context, level string, s Stmt) (Rows, error) {
-	res, err := c.post(ctx, "/db/query?level="+level, []Stmt{s})
+	res, err := c.post(ctx, "/db/query?level="+level, true, []Stmt{s})
 	if err != nil {
 		return nil, err
 	}

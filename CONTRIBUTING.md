@@ -1,9 +1,11 @@
 # Contributing
 
 - **Bugs and ideas**: open an issue. **Security problems**: not in an issue; see [SECURITY.md](SECURITY.md).
-- **Build and test**: `go build ./...`, `go vet ./...`, `go test -race ./...`. Most of the tests need an rqlite (`BLOBGATE_RQLITE_URL`; `docker run -d -p 4001:4001 rqlite/rqlite -fk -disco-mode=`), and the tests with the
-  real servers (SFTPGo, Garage, a rqlite of their own, the program killed with SIGKILL) need Docker and `BLOBGATE_DOCKER_TESTS=1`. Without them those tests skip, and say so.
-- **Quick start for a developer**: `git clone`, start an rqlite as above, `BLOBGATE_RQLITE_URL=http://127.0.0.1:4001 go test ./...` (about a minute, Docker not needed), then with `BLOBGATE_DOCKER_TESTS=1` (a few minutes).
+- **Build and test**: `go build ./...`, `go vet ./...`, `go test -race ./...`. Most of the tests need a cluster of rqlite (`BLOBGATE_RQLITE_URL`): `go run ./tools/rqcluster` starts three nodes in Docker and one address in front of them,
+  `127.0.0.1:4001`, that sends each connection to a ready node in turn, as a Service of Kubernetes does (stop it with Ctrl-C; it removes the containers). The tests are never run against a single rqlite node:
+  it has no forwarding to a leader and no election, where faults of their own happen (`internal/rqtest`). The tests with the real servers (SFTPGo, Garage, clusters of rqlite of their own, the
+  leader of rqlite killed, the program killed with SIGKILL) need Docker and `BLOBGATE_DOCKER_TESTS=1`. Without them those tests skip, and say so.
+- **Quick start for a developer**: `git clone`, start the cluster of rqlite as above, `BLOBGATE_RQLITE_URL=http://127.0.0.1:4001 go test ./...` (about a minute), then with `BLOBGATE_DOCKER_TESTS=1` (a few minutes).
 - **Coding standard**: [Effective Go](https://go.dev/doc/effective_go) and the [Go Code Review Comments](https://go.dev/wiki/CodeReviewComments), with `gofmt` formatting. It is enforced automatically: CI fails on unformatted
   code (`gofmt -l`), on `go vet`, on `staticcheck` (all its checks) and on `gosec` findings, and a change that fails them is not merged.
 - **Style**: comments say why, not what. Names of cloud services appear only where a protocol needs them; our identifiers are neutral. Errors that a person sees say what is wrong and what to do.
