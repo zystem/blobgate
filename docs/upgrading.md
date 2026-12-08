@@ -93,3 +93,13 @@ Run on 2026-11-28 on one machine: 0.13.1, then this code on the same database an
 Nothing stored changes: no schema change, the same layout of a store; a rolling upgrade is enough, and going back to 0.14.0 is possible.
 
 Run on 2026-11-29 on one machine: 0.14.0 and this code side by side on one database and two local nodes (each reads what the other wrote, an upload begun on 0.14.0 is completed by the new one). Not run: an upgrade in a cluster, remote backends, going back after the new one has written (only reading side by side), the Ceph tests.
+
+**0.16.0** refuses a bucket with versioning on and stops waiting for a node that went silent ([../CHANGELOG.md](../CHANGELOG.md)). Look at this before you update:
+
+* **A bucket with versioning `Enabled` is refused** by registration and by `:check` of a store of kind `s3` or of a mirror with S3 nodes (`storage_unreachable`). A store that is already registered on such a bucket keeps working, but its next `:check` fails: turn versioning off in the bucket and remove its old versions (they hold the room of everything removed), or move the store to a bucket without versioning. `Suspended` is accepted with `warnings` in the answer.
+* **A node that is slow or silent is left behind** in a store whose `min_acks` is less than its nodes: once `min_acks` nodes have a block, the others get at least 2 s more, and a node still writing then gets its copy from the repair pass. Watch `blobgate_nodes_left_behind_total` ([metrics.md](metrics.md)); a store that must have every copy at once sets `min_acks` 0 (every node), as before.
+* The probe of the status page (`BLOBGATE_PROBE_SECONDS`) now also leaves out a node that missed 2 probes; with `BLOBGATE_PROBE_SECONDS=0` only the calls find such a node.
+
+Nothing stored changes: no schema change, the same layout of a store; a rolling upgrade is enough, and going back to 0.15.0 is possible.
+
+Run on 2026-12-08 on one machine: 0.15.0 and this code side by side on one database (rqlite 10.5.1) and two local nodes of a mirror with `dedup`: each read what the other wrote, an upload begun on 0.15.0 was completed by the new one, and `:check` of each passed; no error line in either log. Not run: an upgrade in a cluster, remote backends, going back after the new one has written (only reading side by side), the Ceph tests.
