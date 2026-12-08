@@ -5,6 +5,8 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-08
+
 ### Changed
 * **A bucket with versioning on is refused.** Registration and `:check` of a store of kind `s3` (and of a mirror with S3 nodes) now ask the bucket whether versioning is on, before they write anything: a bucket that keeps every removed object as an old version never gives its room back, and both used to answer `ok` (seen on Ceph RGW, 2026-12-04). `Enabled` is refused with `storage_unreachable`; `Suspended` and a server that does not answer the question are accepted with `warnings` in the answer. A store that is already registered on such a bucket keeps working and is refused by its next `:check`. Tests: `TestCheckVersioning`, `TestRealVersionedBucketIsRefused`.
 
