@@ -88,12 +88,24 @@ func Migrate(ctx context.Context, c *rq.Client) error {
 		return err
 	}
 	for _, col := range columns {
-		rows, err := c.Query(ctx, rq.S(fmt.Sprintf("SELECT count(*) FROM pragma_table_info('%s') WHERE name = ?", col[0]), col[1]))
+		has := func() (bool, error) {
+			rows, err := c.Query(ctx, rq.S(fmt.Sprintf("SELECT count(*) FROM pragma_table_info('%s') WHERE name = ?", col[0]), col[1]))
+			if err != nil {
+				return false, err
+			}
+			return len(rows) == 1 && rq.Int(rows[0][0]) > 0, nil
+		}
+		ok, err := has()
 		if err != nil {
 			return err
 		}
-		if len(rows) == 1 && rq.Int(rows[0][0]) == 0 {
-			if _, err := c.Exec(ctx, false, rq.S(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", col[0], col[1], col[2]))); err != nil {
+		if ok {
+			continue
+		}
+		if _, err := c.Exec(ctx, false, rq.S(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", col[0], col[1], col[2]))); err != nil {
+			// a node of rqlite that sends a call on to the leader tries it at least twice by itself: when the first try was applied and lost its answer, the second is refused with "duplicate
+			// column name". The column is there, which is what was asked for; any other error is still one.
+			if ok, qerr := has(); qerr != nil || !ok {
 				return err
 			}
 		}
