@@ -29,6 +29,16 @@ blobgate keeps the data of build runs (artifacts, caches, and with `blobgate bac
 - How a release is verified: [docs/verifying-releases.md](docs/verifying-releases.md). The policies for dependencies, analysis and secrets: [docs/security-policies.md](docs/security-policies.md). How the project is run:
   [GOVERNANCE.md](GOVERNANCE.md).
 
+## Published advisories
+
+| Advisory | Severity | Affected | Fixed in |
+|---|---|---|---|
+| [GHSA-jvmx-jrvc-p6mf](https://github.com/zystem/blobgate/security/advisories/GHSA-jvmx-jrvc-p6mf): aborting a completed multipart upload deletes the object's data | High | before 0.13.1 | 0.13.1 |
+| [GHSA-3hjv-6mcw-9xqr](https://github.com/zystem/blobgate/security/advisories/GHSA-3hjv-6mcw-9xqr): sending a part again can damage the part that was accepted | Moderate | before 0.14.0 | 0.14.0 |
+| [GHSA-49rw-m335-6rhj](https://github.com/zystem/blobgate/security/advisories/GHSA-49rw-m335-6rhj): a commit applied twice by rqlite removed the object just written (rqlite cluster) | Moderate | 0.12.0 to 0.16.0 | 0.17.0 |
+
+Published 2026-12-09. No CVE number has been requested.
+
 ## What helps a reviewer
 
 - [docs/security-requirements.md](docs/security-requirements.md) (what a user can and cannot expect), [docs/threat-model.md](docs/threat-model.md), [docs/assurance-case.md](docs/assurance-case.md),
