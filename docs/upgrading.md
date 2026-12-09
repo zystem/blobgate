@@ -103,3 +103,13 @@ Run on 2026-11-29 on one machine: 0.14.0 and this code side by side on one datab
 Nothing stored changes: no schema change, the same layout of a store; a rolling upgrade is enough, and going back to 0.15.0 is possible.
 
 Run on 2026-12-08 on one machine: 0.15.0 and this code side by side on one database (rqlite 10.5.1) and two local nodes of a mirror with `dedup`: each read what the other wrote, an upload begun on 0.15.0 was completed by the new one, and `:check` of each passed; no error line in either log. Not run: an upgrade in a cluster, remote backends, going back after the new one has written (only reading side by side), the Ceph tests.
+
+**0.17.0** fixes a loss of data with a cluster of rqlite and changes how the database is waited for ([../CHANGELOG.md](../CHANGELOG.md)). Look at this before you update:
+
+* **With more than one rqlite node, update soon.** Up to 0.16.0 a write in one call could remove the blocks of the object it had just written when rqlite applied its commit twice (rqlite's node that sends a call on to the leader tries it twice by itself). Such an object is listed and cannot be read, and the version it replaced is gone. Updating does not bring it back: read your objects (a lost one answers an error) and write them again. With a single rqlite node this did not happen (by reading the code; not run).
+* **A call to the database is given up after 8 s** (it was 15 s), and a read, or a write that surely did not run, is sent again for up to 3 s. A database that answers more slowly than 8 s now gives `503 database_unavailable`. Watch `blobgate_database_retries_total`.
+* **`BLOBGATE_RQLITE_URL` for a cluster** is one address that reaches every node, such as a Service with a readiness probe on rqlite's `/readyz` ([configuration.md](configuration.md)).
+
+Nothing stored changes: no schema change, the same layout of a store; a rolling upgrade is enough, and going back to 0.16.0 is possible.
+
+Run on 2026-12-09 on one machine: 0.16.0 and this code side by side on one cluster of three rqlite nodes (10.5.1, `tools/rqcluster`) and two local nodes of a mirror with `dedup`: each read what the other wrote, an upload begun on 0.16.0 was completed by the new one, and `:check` of each passed; no error line in either log. Not run: an upgrade in a cluster of Kubernetes, remote backends, going back after the new one has written (only reading side by side), the Ceph tests.

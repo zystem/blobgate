@@ -5,6 +5,8 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-09
+
 ### Changed
 * **The tests run on a cluster of rqlite, never on a single node** (a single node has no forwarding to a leader and no election): CI and `go run ./tools/rqcluster` start three nodes and one address in front of them that sends each connection to a ready node in turn, the tests of the program as a process and of the backups start two nodes of their own (`internal/rqtest`), and the tests of the API refuse an address that names a single node.
 
