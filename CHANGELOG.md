@@ -5,8 +5,14 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-10
+
 ### Fixed
 * **The start of the program, and of a test, could fail with `duplicate column name` on a cluster of rqlite.** The migration adds a missing column with `ALTER TABLE ... ADD COLUMN`; rqlite's node that sends a call on to the leader tries it at least twice by itself, and when the first try was applied and lost its answer the second was refused. The migration now looks again, and goes on when the column is there. Test: `TestMigrateWhenAnAlterIsAppliedTwice` (fails before the change with the same error).
+
+### Changed
+* The tests of the API remove the folders of their nodes only after their servers are closed (a write still running at the end of a test wrote into a folder that was being removed: `directory not empty`). No change of the program.
+* The three published security advisories are linked from this changelog and from `SECURITY.md`.
 
 ## [0.17.0] - 2026-12-09
 
