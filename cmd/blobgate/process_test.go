@@ -276,12 +276,13 @@ func TestKillNineInTheMiddleOfAWrite(t *testing.T) {
 	if code, _ := p2.call("GET", "/v1/stores/main/objects/acme/new", "", map[string]string{"Range": "bytes=0-9"}, nil); code != 404 {
 		t.Fatalf("an object that was not fixed exists: %d", code)
 	}
+	// the worker takes a block off a node and then deletes its row of the repair queue: the files being gone does not yet say that the rows are, so the rows are waited for (and must go)
 	db := rq.New(rqURL)
 	for _, tb := range []string{"storage_uploads", "storage_parts", "storage_repair"} {
-		rows, _ := db.Query(context.Background(), rq.S("SELECT count(*) FROM "+tb))
-		if rq.Int(rows[0][0]) != 0 {
-			t.Errorf("%s has rows after the sweep", tb)
-		}
+		waitFor(t, tb+" has no rows after the sweep", 30*time.Second, func() bool {
+			rows, err := db.Query(context.Background(), rq.S("SELECT count(*) FROM "+tb))
+			return err == nil && len(rows) == 1 && rq.Int(rows[0][0]) == 0
+		})
 	}
 }
 
