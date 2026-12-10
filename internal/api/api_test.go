@@ -68,9 +68,9 @@ func newRig(t *testing.T, mut func(*Config)) *rig {
 		mut(&cfg)
 	}
 	s := New(cfg, c, store.NewRegistry(c, seal.Key("a-seal-key-for-the-go-test")), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	dir := t.TempDir() // before the servers: the cleanups run in the reverse order, so the servers are closed (they wait for the requests in flight) before the folders are removed
 	r := &rig{t: t, s: s, dbc: c, ts: httptest.NewServer(s.Handler()), shim: httptest.NewServer(s.ShimHandler())}
 	t.Cleanup(func() { r.ts.Close(); r.shim.Close() })
-	dir := t.TempDir()
 	r.nodes = [2]string{filepath.Join(dir, "n1"), filepath.Join(dir, "n2")}
 	return r
 }
@@ -594,5 +594,34 @@ func TestOpenAPIMatchesRoutes(t *testing.T) {
 		if strings.Contains(string(data), `"not_found"`) || strings.Contains(string(data), `"method_not_allowed"`) {
 			t.Errorf("%s: %d %s", o, code, data)
 		}
+	}
+}
+
+// A write that is still running when its test ends must finish before the folders of the nodes are removed: the rig closes its servers (which wait for the requests in flight) first, and removes the
+// folders after. When the folders were removed first, a write that went on wrote into them again, and the removal of the folder of the test failed with "directory not empty".
+func TestTheRigWaitsForAWriteBeforeItRemovesItsFolders(t *testing.T) {
+	var dir string
+	t.Run("the rig", func(t *testing.T) {
+		gate, reached := make(chan struct{}), make(chan struct{}, 1)
+		r := newRig(t, func(c *Config) {
+			c.CrashAt = func(point string) {
+				if point == "put:after-uploads-row" {
+					reached <- struct{}{}
+					<-gate
+				}
+			}
+		})
+		r.mirror(0)
+		dir = filepath.Dir(r.nodes[0])
+		t.Cleanup(func() { go func() { time.Sleep(300 * time.Millisecond); close(gate) }() }) // runs first: the write goes on after the test has ended
+		go r.put("k/slow", pattern(1000))
+		select {
+		case <-reached:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the write did not reach its first step")
+		}
+	})
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("the folder %s of the test is there after the test: a write that was running wrote into it again (%v)", dir, err)
 	}
 }
