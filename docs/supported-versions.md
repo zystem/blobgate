@@ -5,7 +5,7 @@ Since 0.12.0; before it the previous minor release was said to get High and Crit
 
 | Release | Date | Status |
 |---|---|---|
-| **0.17.1** | 2026-12-10 | supported: the latest |
+| **0.17.1** | 2026-12-11 | supported: the latest |
 | 0.17.0 | 2026-12-09 | not supported: update to 0.17.1 |
 | 0.16.0 | 2026-12-08 | not supported: update to 0.17.1 |
 | 0.15.0 | 2026-11-29 | not supported: update to 0.17.1 |
