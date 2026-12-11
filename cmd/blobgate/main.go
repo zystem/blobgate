@@ -21,6 +21,7 @@ import (
 	"github.com/zystem/blobgate/internal/backup"
 	"github.com/zystem/blobgate/internal/db"
 	"github.com/zystem/blobgate/internal/envfile"
+	"github.com/zystem/blobgate/internal/hsmgate"
 	"github.com/zystem/blobgate/internal/maint"
 	"github.com/zystem/blobgate/internal/metrics"
 	"github.com/zystem/blobgate/internal/rq"
@@ -74,10 +75,12 @@ func main() {
 			os.Exit(tokenCommand(os.Args[2:]))
 		case "s3-key":
 			os.Exit(s3KeyCommand(os.Args[2:]))
+		case "seal-key":
+			os.Exit(sealKeyCommand(os.Args[2:]))
 		case "backup", "backups", "verify", "restore":
 			os.Exit(backupCommand(os.Args[1], os.Args[2:]))
 		case "-h", "--help", "help":
-			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
+			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + sealKeyUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
 			return
 		}
 	}
@@ -122,16 +125,25 @@ func main() {
 	if len(admin) < 16 {
 		fatal("BLOBGATE_ADMIN_TOKEN is shorter than 16 characters")
 	}
-	sealText := secretEnv("BLOBGATE_SEAL_KEY")
-	if len(sealText) < 16 {
-		fatal("BLOBGATE_SEAL_KEY is shorter than 16 characters")
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	// the key of the stores' secrets; hsmgate may come up after the module does, as the database may (two minutes)
+	var sealText string
+	for tries := 0; ; tries++ {
+		var err error
+		if sealText, err = sealKeyText(ctx); err == nil {
+			break
+		} else if !hsmgate.Transient(err) || tries >= 24 || ctx.Err() != nil {
+			fatal(err.Error())
+		} else {
+			log.Warn("hsmgate does not answer yet", "error", err.Error())
+		}
+		time.Sleep(5 * time.Second)
 	}
 
 	if h := envfile.Lookup("BLOBGATE_FULL_HINT"); h != "" {
 		space.Hint = h
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
 	c := rq.New(url)
 	// a database that is new is filled from the newest backup, when the module is told to (BLOBGATE_RESTORE_ON_EMPTY=1), before it makes its own tables
 	if envfile.Lookup("BLOBGATE_RESTORE_ON_EMPTY") == "1" {
