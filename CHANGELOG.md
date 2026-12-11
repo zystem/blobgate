@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+* **The key of the stores' secrets can be kept in hsmgate** (`BLOBGATE_SEAL_MODE=hsmgate-key`). `blobgate seal-key wrap` seals `BLOBGATE_SEAL_KEY` with a key of [hsmgate](https://github.com/zystem/hsmgate) and prints the ciphertext (`BLOBGATE_SEAL_KEY_SEALED`); the program opens it once at start, with a client certificate over TLS 1.3 (the hybrid key exchange with ML-KEM that Go offers by default, which hsmgate's `tls.require_post_quantum` accepts), and then goes on exactly as with `BLOBGATE_SEAL_KEY`. The rows of the database do not change, so there is no migration, and going back is possible. The default is still `local`, the key in the environment. New settings `BLOBGATE_SEAL_MODE`, `BLOBGATE_SEAL_KEY_SEALED`, `BLOBGATE_HSMGATE_URL`, `_KEY`, `_CA`, `_CERT`, `_KEYFILE`, `_CONTEXT`; the page is [docs/hsmgate.md](docs/hsmgate.md). Run against the real hsmgate 0.12.2 with its software token only: not against a card.
+
 ## [0.17.1] - 2026-12-11
 
 ### Security

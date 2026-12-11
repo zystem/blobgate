@@ -7,6 +7,7 @@ Every page is of one kind (Diátaxis). The README at the root is the way in.
 | [../README.md](../README.md) | tutorial | the try-it, with the output of every command |
 | [backup.md](backup.md) | how-to | back up rqlite, restore into an empty one, choose an older backup |
 | [encryption.md](encryption.md) | how-to and reference | seal the blocks of a store; the keys; what it costs |
+| [hsmgate.md](hsmgate.md) | how-to | keep the key of the stores' secrets in hsmgate instead of in the environment |
 | [deduplication.md](deduplication.md) | how-to and explanation | keep the same bytes once; what is shared, how the counts stay true, what it does to encryption |
 | [s3.md](s3.md) | how-to | open the S3 door, make a key, use the AWS CLI or s3cmd |
 | [s3-reference.md](s3-reference.md) | reference | which calls of S3 are answered, the names, the signatures, what differs |

@@ -17,7 +17,14 @@ accepted; `blobgate token` makes `v2`.
 | `BLOBGATE_TENANTS` | required, or `BLOBGATE_TOKEN` | `001=<secret>;002=<secret>`: the tenants served and the secret each signs its calls with (at least 16 characters; random, as `openssl rand -hex 32` makes it, not a word or a phrase). A tenant is 1..64 of lowercase letters, digits, `-` and `_` (a name as `acme`, or a number as `001`). |
 | `BLOBGATE_TOKEN`, `BLOBGATE_TENANT` | none; tenant `default` (`001` when only the old name `CINIM_STORAGE_TOKEN` is set) | One tenant in short: the secret and the tenant. Used only when `BLOBGATE_TENANTS` is empty. |
 | `BLOBGATE_ADMIN_TOKEN` | required | The token of the admin API and `/metrics` (at least 16 characters; random, as `openssl rand -hex 32` makes it). |
-| `BLOBGATE_SEAL_KEY` | required | The key the secrets of the stores are sealed under in the database (at least 16 characters). **It must be random, not a passphrase** (`openssl rand -hex 32`): the program makes the AES key with one SHA-256 and checks only the length, so a guessable text can be guessed by whoever holds the database. **Keep it apart from the database**; losing it makes the stored secrets unreadable. |
+| `BLOBGATE_SEAL_KEY` | required in `local` mode (the default); must not be set in `hsmgate-key` mode | The key the secrets of the stores are sealed under in the database (at least 16 characters). **It must be random, not a passphrase** (`openssl rand -hex 32`): the program makes the AES key with one SHA-256 and checks only the length, so a guessable text can be guessed by whoever holds the database. **Keep it apart from the database**; losing it makes the stored secrets unreadable. |
+| `BLOBGATE_SEAL_MODE` | `local` | Where the key of the stores' secrets comes from. `local`: `BLOBGATE_SEAL_KEY`. `hsmgate-key`: the key is kept in hsmgate and `BLOBGATE_SEAL_KEY_SEALED` is what hsmgate gave back when it was put there; the program opens it with one call at start and goes on as in `local` (the rows of the database are the same, so a change of mode needs no migration). Any other word stops the program; so do settings that contradict the mode (`BLOBGATE_SEAL_KEY` with `hsmgate-key`, `BLOBGATE_SEAL_KEY_SEALED` with `local`). Needs a restart. [hsmgate.md](hsmgate.md) |
+| `BLOBGATE_SEAL_KEY_SEALED` | none | `hsmgate-key` mode: the ciphertext (`vault:v1:...`) that `blobgate seal-key wrap` prints. Useless without the hsmgate that made it; may be given as `BLOBGATE_SEAL_KEY_SEALED_FILE`. |
+| `BLOBGATE_HSMGATE_URL` | none | `hsmgate-key` mode: the address of hsmgate (`https://host:8443`). Plain `http://` is accepted for a loopback address only. At start the program waits for hsmgate up to two minutes, as it does for the database; a refusal that hsmgate calls final (a wrong context, a certificate it does not know) stops it at once. |
+| `BLOBGATE_HSMGATE_KEY` | none | The name of the key in the configuration of hsmgate that seals the key (`demo-ctx` in `hsmgate dev`). |
+| `BLOBGATE_HSMGATE_CA` | the system's roots | The CA that signed the certificate of hsmgate (PEM file). |
+| `BLOBGATE_HSMGATE_CERT`, `BLOBGATE_HSMGATE_KEYFILE` | none (required with `https`) | The client certificate and its private key (PEM files): hsmgate answers a client with a certificate only. The connection is TLS 1.3 and offers the key exchange with ML-KEM that Go offers by default, so a service with `tls.require_post_quantum` takes it; the signatures of the certificates are not post-quantum. |
+| `BLOBGATE_HSMGATE_CONTEXT` | `blobgate/seal-key/v1\|` | The context bound into the sealed key; the policy of hsmgate must allow it (`aad.allow`). A ciphertext opens only with the context it was made with: change it and `BLOBGATE_SEAL_KEY_SEALED` must be made again. |
 | `BLOBGATE_TLS_CERT_FILE`, `BLOBGATE_TLS_KEY_FILE` | none: plain HTTP | Both set: every port (the main one, the one for shims, the S3 one, the metrics one) serves TLS 1.2 or later with this certificate and key (PEM); the files are read again when they change, so a renewed certificate needs no restart. Either one alone stops the program. **Dangerous** to leave off when the port can be reached from outside the cluster: the tokens are signed per call but the bodies are not hidden. |
 | `BLOBGATE_PORT` | `18090` | The port of the core's calls, the admin API, `/healthz`, `/readyz`, `/status`, `/status.json`, `/metrics`, `/v1/openapi.yaml`. |
 | `BLOBGATE_SHIM_PORT` | `18091` | The port for step shims (plain HTTP, grants only; socket timeouts 30 s). `0`: none. |
@@ -38,7 +45,7 @@ accepted; `blobgate token` makes `v2`.
 
 ### Secrets as files
 
-Every setting that holds a secret can be given as a file instead of a value: `BLOBGATE_TENANTS_FILE`, `BLOBGATE_TOKEN_FILE`, `BLOBGATE_ADMIN_TOKEN_FILE`, `BLOBGATE_SEAL_KEY_FILE`,
+Every setting that holds a secret can be given as a file instead of a value: `BLOBGATE_TENANTS_FILE`, `BLOBGATE_TOKEN_FILE`, `BLOBGATE_ADMIN_TOKEN_FILE`, `BLOBGATE_SEAL_KEY_FILE`, `BLOBGATE_SEAL_KEY_SEALED_FILE`,
 `BLOBGATE_BACKUP_NODES_FILE` and `BLOBGATE_BACKUP_KEY_FILE` hold the path of a file whose contents are the value (one trailing newline is dropped). A Kubernetes Secret or a Docker secret mounted as a file
 then never appears in the environment of the process. The file must not be readable by everyone (mode 0600 or 0400), or the program stops with words; a value and its file both set also stop it. A secret is
 replaced by changing the file and restarting; nothing is rebuilt.
@@ -68,6 +75,7 @@ replaced by changing the file and restarting; nothing is rebuilt.
 |---|---|
 | `blobgate validate [-json] [-secret option=value]... '<connection string>'` | Asks one node for what the module needs of it and says what it cannot do. Needs no database. Exit 1: the node cannot be used. |
 | `blobgate token <tenant> <secret> <METHOD> <target>` | Prints the token of a call of the core, for curl. |
+| `blobgate seal-key wrap` | Puts `BLOBGATE_SEAL_KEY` into hsmgate and prints the ciphertext for `BLOBGATE_SEAL_KEY_SEALED`; prints nothing unless the ciphertext opens to the same key ([hsmgate.md](hsmgate.md)). |
 | `blobgate s3-key <tenant> <secret>` | Prints the access key and the secret key that a tool of S3 uses with the S3 door ([s3.md](s3.md)). |
 | `blobgate backup` | Takes a backup of rqlite now (docs/backup.md). |
 | `blobgate backups [-json]` | Lists the backups on the nodes, newest first. |

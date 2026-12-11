@@ -26,11 +26,17 @@ jobs:
           for _ in $(seq 1 120); do curl -fs http://127.0.0.1:4001/readyz >/dev/null && { cat "$RUNNER_TEMP/rqcluster.log"; exit 0; }; sleep 1; done
           cat "$RUNNER_TEMP/rqcluster.log"; exit 1
       - run: go vet ./...
+      # hsmgate, for the tests of the key kept in it (cmd/blobgate/hsmgate_test.go): built from its tagged source; the checksum database of Go checks what is downloaded
+      - name: hsmgate (BLOBGATE_HSMGATE_BIN)
+        env:
+          GOBIN: ${{ runner.temp }}/hsmgate-bin
+        run: go install github.com/zystem/hsmgate/cmd/hsmgate@v0.12.2
       # the coverage gate is for the program; cmd/bench is a load generator, tested by use and not counted
       - name: "tests, with the real servers (SFTPGo, Garage, rqlite clusters of their own) and the program killed with SIGKILL"
         env:
           BLOBGATE_RQLITE_URL: http://127.0.0.1:4001
           BLOBGATE_DOCKER_TESTS: "1"
+          BLOBGATE_HSMGATE_BIN: ${{ runner.temp }}/hsmgate-bin/hsmgate
         run: go test -race -count=1 -timeout 25m -coverpkg=./cmd/blobgate,./internal/... -coverprofile=cover.out ./cmd/blobgate ./internal/...
       - name: Statement coverage must stay at 80% or more
         run: |
