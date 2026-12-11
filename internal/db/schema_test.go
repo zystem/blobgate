@@ -17,13 +17,16 @@ import (
 // Migrate through a relay that sends every ALTER TABLE twice and gives back the answer of the second, which is what rqlite does when its node sends a call on to the leader and the first try
 // loses its answer (the second is refused: "duplicate column name"). The migration must go through, and the columns must be there once.
 func TestMigrateWhenAnAlterIsAppliedTwice(t *testing.T) {
-	base := os.Getenv("BLOBGATE_RQLITE_URL")
-	if base == "" {
-		t.Skip("BLOBGATE_RQLITE_URL is not set")
+	// A cluster of its own (two nodes, never one): the tables are dropped and made again here, and the other packages that share BLOBGATE_RQLITE_URL drop and make theirs at the same time.
+	if os.Getenv("BLOBGATE_DOCKER_TESTS") != "1" {
+		t.Skip("BLOBGATE_DOCKER_TESTS=1 runs the tests with a real rqlite")
 	}
-	if n, err := rqtest.Size(base); err != nil || n < 2 {
-		t.Fatalf("BLOBGATE_RQLITE_URL must be a cluster of at least two rqlite nodes: it says %d nodes (%v); start one with go run ./tools/rqcluster", n, err)
+	cl, err := rqtest.Start(rqtest.Options{Nodes: 2})
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(cl.Close)
+	base := cl.URL
 	twice := 0
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
@@ -46,11 +49,6 @@ func TestMigrateWhenAnAlterIsAppliedTwice(t *testing.T) {
 	}))
 	defer relay.Close()
 	direct, ctx := rq.New(base), context.Background()
-	for _, tb := range []string{"storage_stores", "storage_objects", "storage_repair", "storage_parts", "storage_uploads", "storage_lease", "storage_quotas", "storage_sets"} {
-		if _, err := direct.Exec(ctx, false, rq.S("DROP TABLE IF EXISTS "+tb)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if err := Migrate(ctx, rq.New(relay.URL)); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}

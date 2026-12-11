@@ -5,13 +5,17 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
-## [0.17.1] - 2026-12-10
+## [0.17.1] - 2026-12-11
+
+### Security
+* **Built with Go 1.26.12 and `golang.org/x/net` 0.64.0.** `govulncheck` found five vulnerabilities in Go 1.26.11 and `x/net` 0.62.0 that the program calls (GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052: `net/http`, `mime/multipart` and HTTP/2 code). `golang.org/x/crypto` is 0.60.0 with it. Update from 0.17.0 and older.
 
 ### Fixed
 * **The start of the program, and of a test, could fail with `duplicate column name` on a cluster of rqlite.** The migration adds a missing column with `ALTER TABLE ... ADD COLUMN`; rqlite's node that sends a call on to the leader tries it at least twice by itself, and when the first try was applied and lost its answer the second was refused. The migration now looks again, and goes on when the column is there. Test: `TestMigrateWhenAnAlterIsAppliedTwice` (fails before the change with the same error).
 
 ### Changed
 * The tests of the API remove the folders of their nodes only after their servers are closed (a write still running at the end of a test wrote into a folder that was being removed: `directory not empty`). No change of the program.
+* The test of the migration (`TestMigrateWhenAnAlterIsAppliedTwice`) runs on a cluster of two rqlite nodes of its own: on the shared one it dropped the tables that the tests of `internal/api` were using at the same time (`no such table`).
 * The three published security advisories are linked from this changelog and from `SECURITY.md`.
 
 ## [0.17.0] - 2026-12-09
