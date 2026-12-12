@@ -9,6 +9,7 @@ require (
 	github.com/aws/smithy-go v1.28.9
 	github.com/prometheus/client_golang v1.25.0
 	github.com/rclone/rclone v1.76.0
+	github.com/zystem/hsmgate/client v0.1.0
 	golang.org/x/net v0.64.0
 	gopkg.in/yaml.v3 v3.0.1
 )

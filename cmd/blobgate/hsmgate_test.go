@@ -18,7 +18,7 @@ import (
 )
 
 // These tests run the real hsmgate (`hsmgate dev`: a software token, a CA of its own and a client certificate; NOT for real keys). They need its binary: BLOBGATE_HSMGATE_BIN=/path/to/hsmgate
-// (build it from a checkout of https://github.com/zystem/hsmgate). Without it they are skipped and say so: the tests of internal/hsmgate and TestSealKeyTextByMode run against stand-ins only.
+// (build it from a checkout of https://github.com/zystem/hsmgate). Without it they are skipped and say so: TestSealKeyTextByMode runs against stand-ins only.
 
 const hsmContext = "demo/blobgate-seal-key|" // the key "demo-ctx" of `hsmgate dev` takes contexts that begin with demo/
 

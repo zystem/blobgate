@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* The client of hsmgate is the module `github.com/zystem/hsmgate/client` v0.1.0 (it was `internal/hsmgate`, moved there); no change of behaviour. As a side effect of the module, the client certificate and the CA file of hsmgate are read again when they change, so a renewal by cert-manager is seen without a restart. Run against the real hsmgate 0.12.2 (software token), with and without `require_post_quantum`; not run: a renewal of the certificate under a running blobgate.
+
 ### Added
 * **`blobgate backup-nodes seal`** seals the list of the backup nodes (with the passwords of the nodes) under `BLOBGATE_BACKUP_KEY`; the text is `BLOBGATE_BACKUP_NODES_SEALED`.
 * **`blobgate backup-nodes export`** prints the settings of the backups (`BLOBGATE_BACKUP_NODES_SEALED`, `BLOBGATE_BACKUP_KEY`) as two Kubernetes Secrets, to keep outside the cluster; it opens the backup nodes first and prints nothing unless a backup is there ([docs/backup.md](docs/backup.md)).
