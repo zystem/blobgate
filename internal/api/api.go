@@ -18,6 +18,7 @@ import (
 	"github.com/zystem/blobgate/internal/auth"
 	"github.com/zystem/blobgate/internal/metrics"
 	"github.com/zystem/blobgate/internal/rq"
+	"github.com/zystem/blobgate/internal/seal"
 	"github.com/zystem/blobgate/internal/space"
 	"github.com/zystem/blobgate/internal/store"
 )
@@ -163,6 +164,8 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 		problem(w, 500, "decrypt_failed", s.hide(store.ErrDecrypt.Error(), err))
 	case errors.Is(err, store.ErrNewerLayout):
 		problem(w, 500, "newer_layout", "the store was written by a newer version of this program: update it (docs/compat.md)")
+	case errors.Is(err, store.ErrSealUnavailable), errors.Is(err, seal.ErrUnavailable):
+		problem(w, 503, "seal_unavailable", s.hide("the service that opens the secrets of the stores (hsmgate) did not answer", err))
 	case errors.Is(err, store.ErrUnreadable):
 		problem(w, 500, "unreadable", "the settings of the store could not be read (the seal key is not the one they were sealed with)")
 	default:

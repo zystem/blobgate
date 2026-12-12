@@ -17,8 +17,10 @@ import (
 var (
 	ErrNotConfigured = errors.New("not_configured") // the module has no store yet
 	ErrNoSuchStore   = errors.New("no_such_store")
-	ErrUnreadable    = errors.New("unreadable")   // the seal key is not the one the settings were sealed with
-	ErrNewerLayout   = errors.New("newer_layout") // the store was written by a newer program
+	ErrUnreadable    = errors.New("unreadable") // the seal key is not the one the settings were sealed with
+	// ErrSealUnavailable: the service that opens the secrets of the stores (hsmgate) does not answer; waiting can cure it
+	ErrSealUnavailable = errors.New("seal_unavailable")
+	ErrNewerLayout     = errors.New("newer_layout") // the store was written by a newer program
 )
 
 // NodeWrites is how many writes one node takes at the same time.
@@ -34,7 +36,9 @@ type Entry struct {
 // Registry reads and writes the stores in rqlite and keeps the opened nodes of each (a node of FTP or SFTP costs a connection to open).
 type Registry struct {
 	DB  *rq.Client
-	Key seal.Keys
+	Key seal.Keys // used when Sealer is nil
+	// Sealer seals and opens the secrets of the stores; nil: Local with Key (the key of the program)
+	Sealer seal.Sealer
 
 	// OpenHook, if set, is called with every store that Load opens (the tests wrap the nodes of a store with it to make them fail in ways a directory cannot)
 	OpenHook func(*Mirror)
@@ -44,6 +48,31 @@ type Registry struct {
 	opens map[string]*sync.Mutex
 	rows  map[string]rowCache // the settings of a store as last read, for RowTTL
 	def   defCache
+	down  time.Time // the sealing service did not answer: not asked again before this time (a request would wait for its tries, and every one after it)
+}
+
+// SealRetryAfter is how long a store is answered with ErrSealUnavailable, without asking the sealing service again, after it did not answer.
+const SealRetryAfter = 3 * time.Second
+
+// open opens the sealed secrets of a store: ErrUnreadable when the key is not the one they were sealed with, ErrSealUnavailable when the sealing service does not answer.
+func (r *Registry) open(ctx context.Context, name, sealed string) (string, error) {
+	r.mu.Lock()
+	down := time.Now().Before(r.down)
+	r.mu.Unlock()
+	if down {
+		return "", ErrSealUnavailable
+	}
+	plain, err := r.Sealer.Open(ctx, name, sealed)
+	switch {
+	case err == nil:
+		return plain, nil
+	case errors.Is(err, seal.ErrUnavailable):
+		r.mu.Lock()
+		r.down = time.Now().Add(SealRetryAfter)
+		r.mu.Unlock()
+		return "", fmt.Errorf("%w: %v", ErrSealUnavailable, err)
+	}
+	return "", fmt.Errorf("%w: %v", ErrUnreadable, err)
 }
 
 // RowTTL is how long the settings of a store (and the name of the default one) are kept before they are read again. A change made through this replica shows at once; one made through another
@@ -92,7 +121,12 @@ type cached struct {
 
 // NewRegistry makes a registry over the database with the key the secrets are sealed under.
 func NewRegistry(db *rq.Client, key seal.Keys) *Registry {
-	return &Registry{DB: db, Key: key, cache: map[string]cached{}}
+	return &Registry{DB: db, Key: key, Sealer: seal.Local{Keys: key}, cache: map[string]cached{}}
+}
+
+// NewRegistryWith is NewRegistry with a Sealer that is not the key of the program (hsmgate).
+func NewRegistryWith(db *rq.Client, s seal.Sealer) *Registry {
+	return &Registry{DB: db, Sealer: s, cache: map[string]cached{}}
 }
 
 // List returns the stores by name.
@@ -153,7 +187,10 @@ func (r *Registry) Save(ctx context.Context, name string, cfg Config, sec Secret
 	cfg.Layout = CurrentLayout
 	cj, _ := json.Marshal(cfg)
 	sj, _ := json.Marshal(sec)
-	sealed, err := seal.Seal(r.Key, name, string(sj))
+	sealed, err := r.Sealer.Seal(ctx, name, string(sj))
+	if errors.Is(err, seal.ErrTooLarge) {
+		return "the secrets of the store are larger than hsmgate takes for one value (max_bytes of its key, 8 KiB by default): fewer nodes or shorter secrets, or a larger max_bytes in hsmgate", nil
+	}
 	if err != nil {
 		return "", err
 	}
@@ -250,9 +287,9 @@ func (r *Registry) Load(ctx context.Context, name string) (*Mirror, error) {
 	if ok && c.updated == updated {
 		return c.m, nil
 	}
-	plain, err := seal.Open(r.Key, want, rq.Str(rows[0][1]))
+	plain, err := r.open(ctx, want, rq.Str(rows[0][1]))
 	if err != nil {
-		return nil, ErrUnreadable
+		return nil, err
 	}
 	var cfg Config
 	var sec Secrets
@@ -283,7 +320,7 @@ func (r *Registry) Load(ctx context.Context, name string) (*Mirror, error) {
 func (r *Registry) reopen(parent context.Context, name string, row *rowCache, updated int64) {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
 	defer cancel()
-	plain, err := seal.Open(r.Key, name, row.secret)
+	plain, err := r.Sealer.Open(ctx, name, row.secret)
 	if err != nil {
 		return
 	}
@@ -415,7 +452,11 @@ func (r *Registry) keysStayTheSame(ctx context.Context, name string, sec Secrets
 		return "", nil // a new store
 	}
 	var old Secrets
-	if plain, err := seal.Open(r.Key, name, rq.Str(rows[0][0])); err == nil && json.Unmarshal([]byte(plain), &old) == nil {
+	plain, oerr := r.Sealer.Open(ctx, name, rq.Str(rows[0][0]))
+	if errors.Is(oerr, seal.ErrUnavailable) {
+		return "", oerr // the comparison of the keys cannot be made now; do not go on without it
+	}
+	if oerr == nil && json.Unmarshal([]byte(plain), &old) == nil {
 		for id, text := range old.EncKeys {
 			if now, ok := sec.EncKeys[id]; ok && now != text {
 				return fmt.Sprintf("encryption key %s is in the store already with another text: a key is rotated by adding a new id, not by changing the text of one that was used", id), nil

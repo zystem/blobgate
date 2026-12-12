@@ -13,9 +13,15 @@ import (
 )
 
 // stubHsmgate is a Transit face on a loopback address (plain http is accepted there): it keeps the context with the text, so that a wrong context does not open.
-func stubHsmgate(t *testing.T) *httptest.Server {
+func stubHsmgate(t *testing.T) *httptest.Server { return stubHsmgateWith(t, nil) }
+
+// stubHsmgateWith is stubHsmgate with a hook that sees each call first and may answer it (return true) with a status.
+func stubHsmgateWith(t *testing.T, hook func(w http.ResponseWriter, r *http.Request) bool) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hook != nil && hook(w, r) {
+			return
+		}
 		var in struct{ Plaintext, Ciphertext, Context string }
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		aad, _ := base64.StdEncoding.DecodeString(in.Context)
@@ -43,7 +49,7 @@ func stubHsmgate(t *testing.T) *httptest.Server {
 func clearSealEnv(t *testing.T) {
 	t.Helper()
 	for _, n := range []string{"BLOBGATE_SEAL_MODE", "BLOBGATE_SEAL_KEY", "BLOBGATE_SEAL_KEY_FILE", "BLOBGATE_SEAL_KEY_SEALED", "BLOBGATE_SEAL_KEY_SEALED_FILE", "BLOBGATE_HSMGATE_URL", "BLOBGATE_HSMGATE_KEY",
-		"BLOBGATE_HSMGATE_CA", "BLOBGATE_HSMGATE_CERT", "BLOBGATE_HSMGATE_KEYFILE", "BLOBGATE_HSMGATE_CONTEXT", "CINIM_STORAGE_SEAL_KEY"} {
+		"BLOBGATE_HSMGATE_CA", "BLOBGATE_HSMGATE_CERT", "BLOBGATE_HSMGATE_KEYFILE", "BLOBGATE_HSMGATE_CONTEXT", "BLOBGATE_HSMGATE_STORE_CONTEXT", "CINIM_STORAGE_SEAL_KEY"} {
 		t.Setenv(n, "")
 	}
 }
@@ -108,7 +114,7 @@ func TestSealKeyTextByMode(t *testing.T) {
 			"sealed key in local mode":      {"BLOBGATE_SEAL_KEY": key, "BLOBGATE_SEAL_KEY_SEALED": "vault:v1:x"},
 			"plain key in hsmgate-key mode": {"BLOBGATE_SEAL_MODE": "hsmgate-key", "BLOBGATE_SEAL_KEY": key, "BLOBGATE_SEAL_KEY_SEALED": "vault:v1:x"},
 			"no sealed key":                 {"BLOBGATE_SEAL_MODE": "hsmgate-key"},
-			"unknown mode":                  {"BLOBGATE_SEAL_MODE": "hsmgate-rows", "BLOBGATE_SEAL_KEY": key},
+			"unknown mode":                  {"BLOBGATE_SEAL_MODE": "nonsense", "BLOBGATE_SEAL_KEY": key},
 			"a sealed text that is garbage": {"BLOBGATE_SEAL_MODE": "hsmgate-key", "BLOBGATE_SEAL_KEY_SEALED": "vault:v1:!!"},
 		} {
 			for _, n := range []string{"BLOBGATE_SEAL_MODE", "BLOBGATE_SEAL_KEY", "BLOBGATE_SEAL_KEY_SEALED"} {

@@ -21,11 +21,9 @@ import (
 	"github.com/zystem/blobgate/internal/backup"
 	"github.com/zystem/blobgate/internal/db"
 	"github.com/zystem/blobgate/internal/envfile"
-	"github.com/zystem/blobgate/internal/hsmgate"
 	"github.com/zystem/blobgate/internal/maint"
 	"github.com/zystem/blobgate/internal/metrics"
 	"github.com/zystem/blobgate/internal/rq"
-	"github.com/zystem/blobgate/internal/seal"
 	"github.com/zystem/blobgate/internal/space"
 	"github.com/zystem/blobgate/internal/store"
 	"github.com/zystem/blobgate/internal/tlsutil"
@@ -75,12 +73,14 @@ func main() {
 			os.Exit(tokenCommand(os.Args[2:]))
 		case "s3-key":
 			os.Exit(s3KeyCommand(os.Args[2:]))
+		case "stores":
+			os.Exit(storesCommand(os.Args[2:]))
 		case "seal-key":
 			os.Exit(sealKeyCommand(os.Args[2:]))
 		case "backup", "backups", "verify", "restore":
 			os.Exit(backupCommand(os.Args[1], os.Args[2:]))
 		case "-h", "--help", "help":
-			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + sealKeyUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
+			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + sealKeyUsage + "\n\n" + storesUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
 			return
 		}
 	}
@@ -127,18 +127,10 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
-	// the key of the stores' secrets; hsmgate may come up after the module does, as the database may (two minutes)
-	var sealText string
-	for tries := 0; ; tries++ {
-		var err error
-		if sealText, err = sealKeyText(ctx); err == nil {
-			break
-		} else if !hsmgate.Transient(err) || tries >= 24 || ctx.Err() != nil {
-			fatal(err.Error())
-		} else {
-			log.Warn("hsmgate does not answer yet", "error", err.Error())
-		}
-		time.Sleep(5 * time.Second)
+	// what seals the secrets of the stores (a key of the program, or hsmgate); hsmgate may come up after the module does, as the database may (two minutes)
+	sealer, err := sealerWait(ctx, func(msg string, args ...any) { log.Warn(msg, args...) })
+	if err != nil {
+		fatal(err.Error())
 	}
 
 	if h := envfile.Lookup("BLOBGATE_FULL_HINT"); h != "" {
@@ -158,7 +150,7 @@ func main() {
 		}
 		time.Sleep(2 * time.Second)
 	}
-	reg := store.NewRegistry(c, seal.Key(sealText))
+	reg := store.NewRegistryWith(c, sealer)
 	metrics.RegisterDB(c, 15*time.Second)
 	sec := func(name string, def int64) time.Duration { return time.Duration(envInt(name, def)) * time.Second }
 	if v := envInt("BLOBGATE_NODE_TIMEOUT_SECONDS", 30); v > 0 {
