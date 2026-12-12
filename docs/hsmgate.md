@@ -1,26 +1,30 @@
-# Keep the key of the stores' secrets in hsmgate
+# Keep the secrets of the stores in hsmgate
 
 How-to page. The settings are in [configuration.md](configuration.md); the reasons are at the end.
 
-The secrets of the stores (the passwords of the nodes, `s3_secret`, the encryption keys) are sealed in rqlite under `BLOBGATE_SEAL_KEY`. By default that key is a value in the environment of the program.
-With `BLOBGATE_SEAL_MODE=hsmgate-key` the key is kept by [hsmgate](https://github.com/zystem/hsmgate) instead: the environment holds only a ciphertext that nothing but hsmgate can open, and the key
-itself stays on the token of hsmgate (a smart card or an HSM) except for the moment the program starts, when it is opened once and kept in memory.
+The secrets of the stores (the passwords of the nodes, `s3_secret`, the encryption keys) are sealed in rqlite. By default they are sealed under `BLOBGATE_SEAL_KEY`, a value in the environment of the program.
+[hsmgate](https://github.com/zystem/hsmgate) can keep that protection on a token (a smart card or an HSM) instead. There are three modes, set by `BLOBGATE_SEAL_MODE`:
 
-**Use it when** the key must not sit in a Secret or a file next to the data it protects. **Do not rely on it for**: a service that must start while hsmgate is down (it waits two minutes, then stops), or the
-backups (their key, `BLOBGATE_BACKUP_KEY`, is not moved by this page).
+| Mode | Where the key is | What the database holds | When |
+|---|---|---|---|
+| `local` (default) | `BLOBGATE_SEAL_KEY` in the environment | `v3.…` rows | no hsmgate |
+| `hsmgate-key` | in hsmgate; the environment holds a ciphertext (`BLOBGATE_SEAL_KEY_SEALED`) that only hsmgate opens. The program opens it **once at start** and keeps the key in memory | `v3.…` rows, **the same as `local`** | the key must not sit in a Secret; many stores; the start may wait for hsmgate, running does not need it |
+| `hsmgate-rows` | in hsmgate, never in the program: each secret is sealed and opened by a call to hsmgate | `vault:v1:…` rows | no key of the secrets in the memory of the program; a store is opened (and registered) only while hsmgate answers |
 
-The rows of the database do not change: the key is the same text, only the place it is kept changes. So you can go from `local` to `hsmgate-key` and back with no migration.
+`local` and `hsmgate-key` need no migration between them: the rows are the same, only the place of the key changes. `hsmgate-rows` changes the rows; `blobgate stores reseal` moves them in either direction.
+**Do not rely on any of this for** the backups: their key (`BLOBGATE_BACKUP_KEY`) is not moved by this page.
 
 ## What hsmgate needs (its own configuration)
 
-A key of hsmgate in the `context` mode that allows the context blobgate uses, and a client for blobgate that may `encrypt` and `decrypt` with it. In the configuration of hsmgate (see its
+A key of hsmgate in the `context` mode that allows the contexts blobgate uses, and a client for blobgate that may `encrypt` and `decrypt` with it. `hsmgate-key` uses the context `blobgate/seal-key/v1|`
+(`BLOBGATE_HSMGATE_CONTEXT`), `hsmgate-rows` uses `blobgate/store/v1|` and the name of the store (`BLOBGATE_HSMGATE_STORE_CONTEXT`). In the configuration of hsmgate (see its
 [configuration page](https://github.com/zystem/hsmgate/blob/main/docs/configuration.md)):
 
 ```yaml
 keys:
   blobgate:
     versions: [{token: card, label: blobgate-seal}]
-    aad: {mode: context, allow: ["blobgate/seal-key/v1|"]}
+    aad: {mode: context, allow: ["blobgate/seal-key/v1|", "blobgate/store/v1|"]}
 clients:
   - name: blobgate
     identity: {cn: blobgate}
@@ -32,7 +36,10 @@ This is a sketch of the shape, not a file that was run as it stands; `token`, `l
 from the CA of the clients of hsmgate (`BLOBGATE_HSMGATE_CERT`, `BLOBGATE_HSMGATE_KEYFILE`). The connection is TLS 1.3; blobgate names no group of the key exchange, so it offers the hybrid one with ML-KEM
 that Go offers by default, and a service with `tls.require_post_quantum: true` accepts it. The signatures of the certificates are still ECDSA or RSA.
 
-## Put the key into hsmgate
+A value that hsmgate seals is at most `max_bytes` of its key (8 KiB by default). The secrets of one store are one value: a store with very many nodes or very long secrets can be larger, and in `hsmgate-rows`
+the save of it is refused with `400 invalid_request` and the words "larger than hsmgate takes" (raise `max_bytes` in hsmgate, or use fewer nodes).
+
+## Mode `hsmgate-key`: put the key into hsmgate
 
 With the key still in `BLOBGATE_SEAL_KEY` and the settings of hsmgate in the environment:
 
@@ -61,9 +68,7 @@ seal-key: hsmgate: Put "https://127.0.0.1:18999/v1/transit/encrypt/demo-ctx": di
 ```
 Nothing answers at that address. The command tried four times over about seven seconds before it gave up.
 
-## Run the program with it
-
-Set, and remove `BLOBGATE_SEAL_KEY` (the program stops if both are present: which key is meant is not for it to guess):
+Then run the program with these settings and **no** `BLOBGATE_SEAL_KEY` (it stops if both are present: which key is meant is not for it to guess):
 
 ```
 BLOBGATE_SEAL_MODE=hsmgate-key
@@ -75,36 +80,63 @@ BLOBGATE_HSMGATE_CERT=/etc/blobgate/client.pem
 BLOBGATE_HSMGATE_KEYFILE=/etc/blobgate/client.key
 ```
 
-At start the program calls hsmgate once and then does not need it until the next start. The audit log of hsmgate has an `encrypt` line for the `wrap` and a `decrypt` line for each start, with the client `blobgate`
-and the `tls_group` of the connection.
+At start the program calls hsmgate once and then does not need it until the next start. To go back, put the text of the key in `BLOBGATE_SEAL_KEY`, remove `BLOBGATE_SEAL_MODE` and
+`BLOBGATE_SEAL_KEY_SEALED`, restart.
 
-If hsmgate does not answer at start, the program writes `hsmgate does not answer yet` to its log every five seconds for up to two minutes and then stops. An answer that hsmgate calls final (a context that is not
-allowed, a certificate it does not know, a ciphertext that does not open) stops it at once, with the words of hsmgate.
+## Mode `hsmgate-rows`: hsmgate seals each secret
 
-## Go back to the key in the environment
+There is no key of the secrets in the program. Move an existing database in three steps, so that no replica meets a row it cannot read:
 
-Put the text of the key in `BLOBGATE_SEAL_KEY`, remove `BLOBGATE_SEAL_MODE` and `BLOBGATE_SEAL_KEY_SEALED`, restart. This needs the key text, so keep it in a safe place until you are sure you will not go back.
+1. **Every replica** starts with `BLOBGATE_SEAL_MODE=hsmgate-rows`, the settings `BLOBGATE_HSMGATE_*` and **`BLOBGATE_SEAL_KEY` still set**: in this mode it reads the rows of both formats and writes
+   the new one. At start it seals and opens a test value with hsmgate, so a wrong key, context or grant stops it there, at once, with the words of hsmgate.
+2. Run the command once, with the same settings (and `BLOBGATE_RQLITE_URL`):
 
-## Change the key of hsmgate
+   ```bash
+   blobgate stores reseal -to hsmgate-rows
+   ```
 
-A new version of the key in hsmgate does not change the ciphertext: hsmgate opens the old versions. To seal the key under the new version, run `blobgate seal-key wrap` again with `BLOBGATE_SEAL_KEY` set and use
-the new line.
+   Prints (2026-12-11, one store, against `hsmgate dev`):
+
+   ```
+   main                              local -> hsmgate
+   1 stores: 1 resealed, 0 already in the format, 0 failed
+   ```
+
+   It opens each row, seals it with hsmgate, **opens what it wrote**, and writes it only if the row has not changed meanwhile (a save made at the same time is not overwritten: "run the command again").
+   A row that is in the format already is left, so it can be run again; `-dry-run` prints what it would do and writes nothing. It exits 1 if any store failed, and says which and why.
+3. Remove `BLOBGATE_SEAL_KEY` from the replicas and restart them.
+
+To go back: with `BLOBGATE_SEAL_KEY` set again, `blobgate stores reseal -to local`, then `BLOBGATE_SEAL_MODE=local`.
+
+### When hsmgate does not answer
+
+- **At start** the program waits for hsmgate up to two minutes (a line `hsmgate does not answer yet` in the log every five seconds), then stops. A refusal that hsmgate calls final (a context that is not
+  allowed, a certificate it does not know) stops it at once.
+- **A store that is open keeps working**: the nodes of a store are opened once and kept until its settings change, so a request does not call hsmgate.
+- **A store that has to be opened** (the first request after a start, or after its settings changed), and **a store that is registered or changed**, need hsmgate. When it does not answer they are refused with
+  `503 seal_unavailable` (the admin API too), and the program does not ask hsmgate again for 3 seconds, so a crowd of requests does not wait for its tries one after another.
+- The secrets are not cached in the program: what is opened is the connection to the nodes, built from them.
 
 ## What was run, and what was not
 
-Run (2026-12-11):
+Run (2026-12-11 and 2026-12-12):
 - The tests of `internal/hsmgate` against a stand-in of the Transit face with mutual TLS 1.3: a seal and an open, the key exchange of the connection is `X25519MLKEM768`, a service that accepts only ML-KEM refuses
   a client that offers none, final answers are not repeated, retryable ones are repeated and given up after the number of tries, the context of the caller ends the tries.
-- `cmd/blobgate` (`hsmgate_test.go`) against the real hsmgate 0.12.2 (`hsmgate dev`, a software token), with and without `tls.require_post_quantum: true`: `wrap`, the open at start, a refusal of another context, and
-  the `tls_group` of every call in its audit log (`X25519MLKEM768`); a client without ML-KEM cannot connect when the setting is on. And as a process on a cluster of two rqlite nodes: an object written with the
-  key in the environment is read by a program that has the key only in hsmgate, and a program with a sealed key of another text cannot open the store.
+- `cmd/blobgate` against the real hsmgate 0.12.2 (`hsmgate dev`, a software token), with and without `tls.require_post_quantum: true`: `hsmgate-key` (`wrap`, the open at start, a refusal of another context,
+  the `tls_group` of every call in its audit log, a client without ML-KEM refused when the setting is on); and, as a real process on a cluster of two rqlite nodes, **both modes**: an object written with the key in
+  the environment is read by a program that has the key only in hsmgate (`hsmgate-key`), and after `blobgate stores reseal -to hsmgate-rows` by a program that has no key of the secrets at all (`hsmgate-rows`);
+  with hsmgate stopped that program serves the store it has opened and refuses a new store with `503`.
+- With a stand-in of hsmgate on a cluster of two rqlite nodes: the rows in the database are `vault:v1:`; `blobgate stores reseal` in both directions, a dry run, a second run that changes nothing, a refusal with no key of the
+  program; a hsmgate that does not answer gives `seal_unavailable` and is not asked again at once; a value that hsmgate will not take gives a save that says why.
 
-Not run: a card or an HSM behind hsmgate (a software token only), `rewrap`, a change of the version of the key, hsmgate in Kubernetes, a restart of hsmgate while blobgate starts, `BLOBGATE_SEAL_MODE=hsmgate-key`
-with the image and the chart.
+Not run: a card or an HSM behind hsmgate (a software token only), `rewrap`, a change of the version of the key, hsmgate in Kubernetes, a restart of hsmgate while blobgate starts, several replicas that run the
+move at once, the modes with the image and the chart, a store with secrets near the 8 KiB limit.
 
 ## Why it is made like this
 
-The key is a text that the program needs to open the secrets of the stores in rqlite. If it sits in the environment, whoever can read the environment and the database has both. In this mode the environment has a
-ciphertext that opens only through hsmgate, which checks who asks (a certificate), for which key, with which context, and writes every call down. The program still holds the key in its memory after the start
-(it opens the stores as they are used), so this protects the key at rest and in the Secret; it does not protect a dump of the memory of the running program. A mode in which every secret of a store is sealed by
-hsmgate itself, with no key in the program, is planned and is not in this release.
+The key is a text that the program needs to open the secrets of the stores in rqlite. If it sits in the environment, whoever can read the environment and the database has both. In these modes hsmgate checks who
+asks (a certificate), for which key, with which context, and writes every call down.
+
+`hsmgate-key` keeps one call at start and the key in the memory of the program afterwards: it protects the key at rest and in the Secret, not a dump of the memory of the running program, and it needs hsmgate only to
+start. `hsmgate-rows` keeps no key in the program, at the price of needing hsmgate whenever a store is opened or saved. The name of the store is in the context of each row, so a row copied to another store does not
+open. Between these two and `local` the choice is how much to depend on hsmgate, and for what.

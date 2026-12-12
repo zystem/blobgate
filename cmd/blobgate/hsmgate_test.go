@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -240,5 +241,86 @@ func TestTheProgramStartsWithTheKeyInHsmgate(t *testing.T) {
 	_ = wrong.cmd.Wait()
 	if code3 == 200 {
 		t.Errorf("a store opened with a key that is not the one that sealed it\nlog: %s", wrong.log)
+	}
+}
+
+const hsmRowContext = "demo/store|" // begins with demo/, as the key "demo-ctx" of `hsmgate dev` requires
+
+// The mode hsmgate-rows with a real hsmgate and a real process: the secrets of the stores are written with a key of the program, `stores reseal` has hsmgate seal them, and a program with no key of
+// its own reads the store; with hsmgate stopped the program serves the store it has opened, and a store that would have to be sealed is refused with 503 seal_unavailable.
+func TestTheProgramSealsTheRowsWithHsmgate(t *testing.T) {
+	hsmgateBinary(t)
+	rq := startRqlite(t)
+	h := startHsmgate(t, true)
+	nodes := []string{t.TempDir(), t.TempDir()}
+	const key = "the-seal-key-before-the-rows-0123456"
+
+	first := startModule(t, rq, "BLOBGATE_SEAL_KEY="+key)
+	first.register(t, nodes...)
+	body := []byte("an object written when the secrets were sealed with a key of the program")
+	if code, out := first.call("PUT", "/v1/stores/main/objects/001/r.txt", "", nil, body); code != 200 && code != 201 {
+		t.Fatalf("PUT: %d %s", code, out)
+	}
+	_ = first.cmd.Process.Kill()
+	_ = first.cmd.Wait()
+
+	clearSealEnv(t)
+	for k, v := range h.env() {
+		t.Setenv(k, v)
+	}
+	t.Setenv("BLOBGATE_HSMGATE_STORE_CONTEXT", hsmRowContext)
+	t.Setenv("BLOBGATE_SEAL_MODE", "hsmgate-rows")
+	t.Setenv("BLOBGATE_SEAL_KEY", key)
+	t.Setenv("BLOBGATE_RQLITE_URL", rq)
+	out, code := capture(t, func() int { return storesCommand([]string{"reseal", "-to", "hsmgate-rows"}) })
+	if code != 0 || !strings.Contains(out, "1 resealed") {
+		t.Fatalf("reseal: %d %s", code, out)
+	}
+	t.Logf("reseal prints:\n%s", out)
+
+	hsm := []string{"BLOBGATE_SEAL_KEY=", "BLOBGATE_SEAL_MODE=hsmgate-rows", "BLOBGATE_HSMGATE_STORE_CONTEXT=" + hsmRowContext}
+	for k, v := range h.env() {
+		hsm = append(hsm, k+"="+v)
+	}
+	second := startModule(t, rq, hsm...)
+	if code, data := second.call("GET", "/v1/stores/main/objects/001/r.txt", "", nil, nil); code != 200 || !bytes.Equal(data, body) {
+		t.Fatalf("GET with the rows sealed by hsmgate: %d %q", code, data)
+	}
+	// a store registered now is sealed by hsmgate too
+	second.registerNamed(t, "later", nodes[0]+"/later")
+
+	// hsmgate stops: the store the program has opened is served; one that has to be sealed is refused, with words
+	h.stop()
+	if code, data := second.call("GET", "/v1/stores/main/objects/001/r.txt", "", nil, nil); code != 200 || !bytes.Equal(data, body) {
+		t.Errorf("GET with hsmgate stopped: %d %q", code, data)
+	}
+	if status := second.adminPut(t, "third", nodes[0]+"/third"); status != 503 {
+		t.Errorf("a store registered while hsmgate is stopped: status %d, want 503 (seal_unavailable)", status)
+	}
+	_ = second.cmd.Process.Kill()
+	_ = second.cmd.Wait()
+	if strings.Contains(second.log.String(), key) {
+		t.Error("the key of the program is in the log")
+	}
+}
+
+// adminPut registers a store of one local node through the admin API and returns the status.
+func (p *proc) adminPut(t *testing.T, name, node string) int {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"kind": "mirror", "min_acks": 1, "nodes": []any{map[string]any{"remote": ":local:" + node}}})
+	req, _ := http.NewRequest("PUT", p.url("/v1/admin/stores/"+name), bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+adminT)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode
+}
+
+func (p *proc) registerNamed(t *testing.T, name, node string) {
+	t.Helper()
+	if st := p.adminPut(t, name, node); st != 200 {
+		t.Fatalf("register %s: status %d", name, st)
 	}
 }
