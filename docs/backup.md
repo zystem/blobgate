@@ -11,11 +11,29 @@ the database: the sealed list of the nodes and the key are in the environment, a
 |---|---|---|
 | `BLOBGATE_BACKUP_NODES_SEALED` | none: no backups | The list of the backup nodes, **sealed with `BLOBGATE_BACKUP_KEY`**: the text `blobgate backup-nodes seal` prints (`bbn1.…`). The list itself is JSON, `[{"remote": ":sftp,host=h,user=u:/backups", "secrets": {"pass": "..."}}, ...]`, the same node as in a store (`:check` and `blobgate validate` work on it); it is never kept in the clear. One node is a backup with no copy: use two. `BLOBGATE_BACKUP_NODES` (the list in the clear) is **not read any more**: the program stops and says to seal it. |
 | `BLOBGATE_BACKUP_KEY` | none: refused | At least 16 characters; the sealing key is made of it. **It must be random, not a passphrase** (`openssl rand -hex 32`): the key is made with one SHA-256 and only the length is checked. **Keep it apart from the database and from the nodes** (a backup holds every secret of the database). |
+| `BLOBGATE_BACKUP_KEY_SEALED` | none | Instead of `BLOBGATE_BACKUP_KEY`: the ciphertext that `blobgate backup-key wrap` prints, which only hsmgate opens (the program opens it when it needs the key: at start, and for each command). Setting both is an error. See below. |
 | `BLOBGATE_BACKUP_KEEP` | `7` | Backups kept; older ones are removed after each new one. |
 | `BLOBGATE_BACKUP_MIN_ACKS` | `0` (every node) | Nodes that must take every block. |
 | `BLOBGATE_BACKUP_SECONDS` | `0` (the module does not back up by itself) | Back up every so many seconds; one replica at a time (the lease `backup`). Dangerous when too short: every backup reads the whole database. |
 | `BLOBGATE_RESTORE_FALLBACK` | `0` | `1`: with `BLOBGATE_RESTORE_ON_EMPTY`, when the newest backup does not check out take the newest that does (the state is then older). |
 | `BLOBGATE_RESTORE_ON_EMPTY` | `0` | `1`: at start, a database with no table at all is filled from the newest backup before the module makes its own tables. |
+
+## Keep the key in hsmgate
+
+The key can sit in [hsmgate](hsmgate.md) instead of the environment, on the same key of hsmgate that holds the secrets of the stores, with the context `blobgate/backup-key/v1|` (`BLOBGATE_HSMGATE_BACKUP_CONTEXT`),
+so the policy of hsmgate needs one more prefix in `aad.allow`. With the settings `BLOBGATE_HSMGATE_*` and the key still in `BLOBGATE_BACKUP_KEY`:
+
+```bash
+blobgate backup-key wrap
+```
+
+It prints `vault:v1:…` and only after opening it again to the same key. Give that text to the program as `BLOBGATE_BACKUP_KEY_SEALED` and **remove `BLOBGATE_BACKUP_KEY`**. Nothing else changes: the
+list of the nodes and the backups on the nodes are sealed under the same text of the key, which hsmgate gives back. `blobgate backup-nodes export` then prints the ciphertext as the key `keySealed` of the second
+Secret, which is useless without hsmgate (the chart has no settings for hsmgate yet, so it does not read that Secret).
+
+What it costs: **a restore after the loss of the cluster needs hsmgate to answer**, with the same key, the same policy and a client certificate. Keep hsmgate where the cluster is not, and keep a copy of the key text
+apart (printed, in a safe): with hsmgate and the copy lost the backups cannot be opened by anyone. While hsmgate does not answer, the program waits up to two minutes at start (a line in the log every five seconds)
+and stops; a refusal that hsmgate calls final (a context not allowed, a certificate it does not know) stops it at once; `blobgate backup`, `verify` and `restore` say so and exit with 2.
 
 ## Seal the list of the nodes
 
@@ -80,7 +98,7 @@ or send it straight to the place it is kept.
 To use it: `kubectl apply -f backup-settings.yaml`; the chart takes the nodes from `backup.existingSecret` and the key from `backup.keySecret` (the key is read from `existingSecret` when `keySecret` is empty). Without a
 cluster, put the two values in files and give `BLOBGATE_BACKUP_NODES_SEALED_FILE` and `BLOBGATE_BACKUP_KEY_FILE` to `blobgate restore`. The sealed list is useless without the key, and the key without the list.
 
-Run (2026-12-12, against a cluster of two rqlite nodes and two local backup nodes): the two documents parse as YAML and hold the values that were set, the nodes are sealed (no password and no node name in the text) and a key with `:`, `#` and quotes comes back as it was;
+Run (2026-12-12, against a cluster of two rqlite nodes and two local backup nodes; the key kept in hsmgate: against a stand-in of hsmgate for the whole run, and against the real hsmgate 0.12.2 with its software token, with and without `require_post_quantum`, for `wrap`, the opening and the contexts; a card and a restart of hsmgate not run): the two documents parse as YAML and hold the values that were set, the nodes are sealed (no password and no node name in the text) and a key with `:`, `#` and quotes comes back as it was;
 a restore with the values read back from files (`_FILE`) brings the data back; nothing is printed when no backup exists. Not run: `kubectl apply` of the output, the chart with `keySecret` on a cluster (only `helm template`).
 
 ## The newest backup is damaged

@@ -45,13 +45,13 @@ func backupCommand(name string, args []string) int {
 		fmt.Fprintln(os.Stderr, name+": BLOBGATE_RQLITE_URL is not set")
 		return 2
 	}
-	cfg, err := backup.FromEnv(url)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
+	defer cancel()
+	cfg, err := backupConfig(ctx, url)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, name+":", err)
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
-	defer cancel()
 	say := func(m backup.Manifest) {
 		fmt.Printf("%s  %s  %d bytes in %d block(s)  sealed=%v\n", m.ID, m.Created.Format(time.RFC3339), m.RawSize, len(m.Blocks), m.Sealed)
 	}

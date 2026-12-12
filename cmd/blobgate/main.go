@@ -77,12 +77,14 @@ func main() {
 			os.Exit(storesCommand(os.Args[2:]))
 		case "seal-key":
 			os.Exit(sealKeyCommand(os.Args[2:]))
+		case "backup-key":
+			os.Exit(backupKeyCommand(os.Args[2:]))
 		case "backup-nodes":
 			os.Exit(backupNodesCommand(os.Args[2:]))
 		case "backup", "backups", "verify", "restore":
 			os.Exit(backupCommand(os.Args[1], os.Args[2:]))
 		case "-h", "--help", "help":
-			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + backupNodesUsage + "\n\n" + sealKeyUsage + "\n\n" + storesUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
+			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + backupNodesUsage + "\n\n" + backupKeyUsage + "\n\n" + sealKeyUsage + "\n\n" + storesUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
 			return
 		}
 	}
@@ -246,7 +248,7 @@ func main() {
 
 // restoreIfEmpty waits for rqlite (two minutes), and when it has no table fills it from the newest backup. No backup is no reason to stop: the module starts empty.
 func restoreIfEmpty(ctx context.Context, url string, log *slog.Logger) {
-	cfg, err := backup.FromEnv(url)
+	cfg, err := backupConfigWait(ctx, url, log.Warn)
 	if err != nil {
 		fatal("BLOBGATE_RESTORE_ON_EMPTY is set and the backups are not: " + err.Error())
 	}
@@ -277,7 +279,7 @@ func restoreIfEmpty(ctx context.Context, url string, log *slog.Logger) {
 
 // backupLoop takes a backup every `every`; one replica at a time (the lease "backup").
 func backupLoop(ctx context.Context, w *maint.Worker, url string, every time.Duration, log *slog.Logger) {
-	cfg, err := backup.FromEnv(url)
+	cfg, err := backupConfigWait(ctx, url, log.Warn)
 	if err != nil {
 		log.Error("BLOBGATE_BACKUP_SECONDS is set and the backups are not", "error", err.Error())
 		return

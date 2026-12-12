@@ -12,7 +12,7 @@ The secrets of the stores (the passwords of the nodes, `s3_secret`, the encrypti
 | `hsmgate-rows` | in hsmgate, never in the program: each secret is sealed and opened by a call to hsmgate | `vault:v1:…` rows | no key of the secrets in the memory of the program; a store is opened (and registered) only while hsmgate answers |
 
 `local` and `hsmgate-key` need no migration between them: the rows are the same, only the place of the key changes. `hsmgate-rows` changes the rows; `blobgate stores reseal` moves them in either direction.
-**Do not rely on any of this for** the backups: their key (`BLOBGATE_BACKUP_KEY`) is not moved by this page.
+The key of the backups can be kept in hsmgate too, on the same key and with another context; that is in [backup.md](backup.md).
 
 ## What hsmgate needs (its own configuration)
 
@@ -24,7 +24,7 @@ A key of hsmgate in the `context` mode that allows the contexts blobgate uses, a
 keys:
   blobgate:
     versions: [{token: card, label: blobgate-seal}]
-    aad: {mode: context, allow: ["blobgate/seal-key/v1|", "blobgate/store/v1|"]}
+    aad: {mode: context, allow: ["blobgate/seal-key/v1|", "blobgate/store/v1|", "blobgate/backup-key/v1|"]}
 clients:
   - name: blobgate
     identity: {cn: blobgate}

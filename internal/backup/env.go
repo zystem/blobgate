@@ -113,6 +113,15 @@ func Configured() bool {
 //	BLOBGATE_BACKUP_KEEP          how many backups are kept (7)
 //	BLOBGATE_BACKUP_MIN_ACKS      nodes that must take every block (0: all)
 func FromEnv(rqliteURL string) (Config, error) {
+	key, err := envfile.Get("BLOBGATE_BACKUP_KEY")
+	if err != nil {
+		return Config{}, err
+	}
+	return FromEnvWithKey(rqliteURL, key)
+}
+
+// FromEnvWithKey is FromEnv with the key given by the caller (the program may open it with hsmgate first: BLOBGATE_BACKUP_KEY_SEALED).
+func FromEnvWithKey(rqliteURL, key string) (Config, error) {
 	if v, err := envfile.Get("BLOBGATE_BACKUP_NODES"); err != nil || v != "" {
 		if err != nil {
 			return Config{}, err
@@ -123,15 +132,11 @@ func FromEnv(rqliteURL string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	key, err := envfile.Get("BLOBGATE_BACKUP_KEY")
-	if err != nil {
-		return Config{}, err
-	}
 	if raw == "" {
 		return Config{}, errors.New("BLOBGATE_BACKUP_NODES_SEALED is not set")
 	}
 	if len(key) < 16 {
-		return Config{}, errors.New("BLOBGATE_BACKUP_KEY is not set or is shorter than 16 characters")
+		return Config{}, errors.New("BLOBGATE_BACKUP_KEY (or BLOBGATE_BACKUP_KEY_SEALED) is not set or the key is shorter than 16 characters")
 	}
 	list, err := OpenNodes(key, raw)
 	if err != nil {

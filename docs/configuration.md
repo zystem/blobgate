@@ -25,6 +25,7 @@ accepted; `blobgate token` makes `v2`.
 | `BLOBGATE_HSMGATE_CA` | the system's roots | The CA that signed the certificate of hsmgate (PEM file). |
 | `BLOBGATE_HSMGATE_CERT`, `BLOBGATE_HSMGATE_KEYFILE` | none (required with `https`) | The client certificate and its private key (PEM files): hsmgate answers a client with a certificate only. The connection is TLS 1.3 and offers the key exchange with ML-KEM that Go offers by default, so a service with `tls.require_post_quantum` takes it; the signatures of the certificates are not post-quantum. |
 | `BLOBGATE_HSMGATE_CONTEXT` | `blobgate/seal-key/v1\|` | The context bound into the sealed key; the policy of hsmgate must allow it (`aad.allow`). A ciphertext opens only with the context it was made with: change it and `BLOBGATE_SEAL_KEY_SEALED` must be made again. |
+| `BLOBGATE_HSMGATE_BACKUP_CONTEXT` | `blobgate/backup-key/v1\|` | The context bound into the sealed key of the backups (`BLOBGATE_BACKUP_KEY_SEALED`); the policy of hsmgate must allow it (`aad.allow`). It is another context than the one of the secrets of the stores, on the same key of hsmgate, so a ciphertext made for one does not open as the other. Change it and `BLOBGATE_BACKUP_KEY_SEALED` must be made again. |
 | `BLOBGATE_HSMGATE_STORE_CONTEXT` | `blobgate/store/v1\|` | `hsmgate-rows` mode: the prefix of the context of each sealed row; the name of the store follows it, so a row copied to another store does not open. The policy of hsmgate must allow it (`aad.allow`). Rows opened with one prefix are opened only with the same one: change it and the rows must be sealed again. |
 | `BLOBGATE_TLS_CERT_FILE`, `BLOBGATE_TLS_KEY_FILE` | none: plain HTTP | Both set: every port (the main one, the one for shims, the S3 one, the metrics one) serves TLS 1.2 or later with this certificate and key (PEM); the files are read again when they change, so a renewed certificate needs no restart. Either one alone stops the program. **Dangerous** to leave off when the port can be reached from outside the cluster: the tokens are signed per call but the bodies are not hidden. |
 | `BLOBGATE_PORT` | `18090` | The port of the core's calls, the admin API, `/healthz`, `/readyz`, `/status`, `/status.json`, `/metrics`, `/v1/openapi.yaml`. |
@@ -65,7 +66,7 @@ replaced by changing the file and restarting; nothing is rebuilt.
 
 ## Backups of the database (docs/backup.md)
 
-`BLOBGATE_BACKUP_NODES_SEALED`, `BLOBGATE_BACKUP_KEY`, `BLOBGATE_BACKUP_KEEP`, `BLOBGATE_BACKUP_MIN_ACKS`, `BLOBGATE_BACKUP_SECONDS`,
+`BLOBGATE_BACKUP_NODES_SEALED`, `BLOBGATE_BACKUP_KEY`, `BLOBGATE_BACKUP_KEY_SEALED`, `BLOBGATE_BACKUP_KEEP`, `BLOBGATE_BACKUP_MIN_ACKS`, `BLOBGATE_BACKUP_SECONDS`,
 `BLOBGATE_RESTORE_ON_EMPTY`, `BLOBGATE_RESTORE_FALLBACK`: see the table in [backup.md](backup.md), with defaults and what is dangerous.
 
 ## Commands
@@ -80,6 +81,7 @@ replaced by changing the file and restarting; nothing is rebuilt.
 | `blobgate stores reseal -to hsmgate-rows\|local [-dry-run]` | Seals the secrets of every store again, with hsmgate or with the key of the program; rows already in the format are left; each new value is opened again before it is written, and a row changed meanwhile is not overwritten ([hsmgate.md](hsmgate.md)). |
 | `blobgate s3-key <tenant> <secret>` | Prints the access key and the secret key that a tool of S3 uses with the S3 door ([s3.md](s3.md)). |
 | `blobgate backup` | Takes a backup of rqlite now (docs/backup.md). |
+| `blobgate backup-key wrap` | Puts `BLOBGATE_BACKUP_KEY` into hsmgate and prints the ciphertext for `BLOBGATE_BACKUP_KEY_SEALED`; prints nothing unless the ciphertext opens to the same key ([backup.md](backup.md)). |
 | `blobgate backup-nodes seal [-file nodes.json]` | Reads the list of the backup nodes (JSON) and prints it sealed with `BLOBGATE_BACKUP_KEY`: the value of `BLOBGATE_BACKUP_NODES_SEALED` ([backup.md](backup.md)). |
 | `blobgate backup-nodes export [-only nodes\|key] [-name-nodes N] [-name-key N] [-namespace NS]` | Prints `BLOBGATE_BACKUP_NODES_SEALED` and `BLOBGATE_BACKUP_KEY` as two Kubernetes Secrets (`---` between them) to keep where the cluster is not; prints nothing unless the nodes open and hold a backup ([backup.md](backup.md)). |
 | `blobgate backups [-json]` | Lists the backups on the nodes, newest first. |

@@ -23,7 +23,7 @@ seal: reads the list of the backup nodes (JSON, from the file or the standard in
 BLOBGATE_BACKUP_KEY. That text is BLOBGATE_BACKUP_NODES_SEALED; the list itself, with the passwords of the nodes, is not kept anywhere in the clear.
 
 export: prints the settings of the backups as Kubernetes Secrets, to keep where the cluster is not: BLOBGATE_BACKUP_NODES_SEALED as the key "nodes" of a first Secret, and BLOBGATE_BACKUP_KEY as the key "key" of a
-second one, the two documents apart by a line "---" (-only prints one of them). Before it prints, it opens the backup nodes and checks that at least one backup is there. Nothing is written to a file and
+second one (when hsmgate keeps the key, the ciphertext BLOBGATE_BACKUP_KEY_SEALED as the key "keySealed"), the two documents apart by a line "---" (-only prints one of them). Before it prints, it opens the backup nodes and checks that at least one backup is there. Nothing is written to a file and
 nothing is sent: the text goes to the output, so use it as in  blobgate backup-nodes export | kubectl apply -f -  or write it where it is kept (it holds the passwords of the nodes and the key: mode 0600, and
 not in the same place as the other).
 To use the settings again: a restore needs BLOBGATE_RQLITE_URL, BLOBGATE_BACKUP_NODES_SEALED and BLOBGATE_BACKUP_KEY (or the same names with _FILE) and nothing else (docs/backup.md).`
@@ -85,19 +85,25 @@ func backupNodesCommand(args []string) int {
 		fmt.Fprintln(os.Stderr, "backup-nodes:", err)
 		return 2
 	}
-	key, err := envfile.Get("BLOBGATE_BACKUP_KEY")
-	if err != nil {
+	// the key as it is kept: in the clear, or sealed by hsmgate (BLOBGATE_BACKUP_KEY_SEALED), in which case the Secret holds the ciphertext and is useless without hsmgate
+	keyName, keyValue := "key", ""
+	if keyValue, err = envfile.Get("BLOBGATE_BACKUP_KEY_SEALED"); err != nil {
 		fmt.Fprintln(os.Stderr, "backup-nodes:", err)
 		return 2
 	}
-	// the settings are read as the program reads them, and the nodes are opened: what is exported has been seen to work
-	cfg, err := backup.FromEnv(envfile.Lookup("BLOBGATE_RQLITE_URL"))
-	if err != nil {
+	if keyValue != "" {
+		keyName = "keySealed"
+	} else if keyValue, err = envfile.Get("BLOBGATE_BACKUP_KEY"); err != nil {
 		fmt.Fprintln(os.Stderr, "backup-nodes:", err)
 		return 2
 	}
-	if *only == "key" && key == "" {
-		fmt.Fprintln(os.Stderr, "backup-nodes: BLOBGATE_BACKUP_KEY is not set (backups are not sealed)")
+	key := keyValue
+	// the settings are read as the program reads them (the key opened with hsmgate when it is kept there), and the nodes are opened: what is exported has been seen to work
+	rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer rcancel()
+	cfg, err := backupConfig(rctx, envfile.Lookup("BLOBGATE_RQLITE_URL"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "backup-nodes:", err)
 		return 2
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -121,19 +127,15 @@ func backupNodesCommand(args []string) int {
 		out.Write(d)
 	}
 	if *only != "nodes" {
-		if key == "" {
-			fmt.Fprintln(os.Stderr, "backup-nodes: BLOBGATE_BACKUP_KEY is not set: the backups are not sealed, only the nodes are printed")
-		} else {
-			d, err := secretYAML(*nameKey, *ns, "key", key)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "backup-nodes:", err)
-				return 1
-			}
-			if out.Len() > 0 {
-				out.WriteString("---\n")
-			}
-			out.Write(d)
+		d, err := secretYAML(*nameKey, *ns, keyName, key)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "backup-nodes:", err)
+			return 1
 		}
+		if out.Len() > 0 {
+			out.WriteString("---\n")
+		}
+		out.Write(d)
 	}
 	fmt.Fprintf(os.Stderr, "backup-nodes: %d backup(s) found, the newest %s. The text holds secrets: keep it with mode 0600, the key apart from the nodes.\n", len(ms), ms[0].ID)
 	_, _ = os.Stdout.Write(out.Bytes())
@@ -149,7 +151,9 @@ func backupNodesSeal(args []string) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return 2
 	}
-	key, err := envfile.Get("BLOBGATE_BACKUP_KEY")
+	kctx, kcancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer kcancel()
+	key, err := backupKeyText(kctx)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "backup-nodes:", err)
 		return 2
