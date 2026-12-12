@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/zystem/blobgate/internal/envfile"
-	"github.com/zystem/blobgate/internal/hsmgate"
 	"github.com/zystem/blobgate/internal/seal"
+	hsmgate "github.com/zystem/hsmgate/client"
 )
 
 // Where the secrets of the stores in the database are sealed (BLOBGATE_SEAL_MODE, docs/configuration.md).

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/zystem/blobgate/internal/hsmgate"
+	hsmgate "github.com/zystem/hsmgate/client"
 )
 
 // Sealer seals and opens the secrets of one store (the column `secret` of storage_stores). The name of the store is bound into what is sealed, so that a value copied to another store's row

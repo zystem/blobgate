@@ -120,7 +120,7 @@ To go back: with `BLOBGATE_SEAL_KEY` set again, `blobgate stores reseal -to loca
 ## What was run, and what was not
 
 Run (2026-12-11 and 2026-12-12):
-- The tests of `internal/hsmgate` against a stand-in of the Transit face with mutual TLS 1.3: a seal and an open, the key exchange of the connection is `X25519MLKEM768`, a service that accepts only ML-KEM refuses
+- The tests of the client (the module `github.com/zystem/hsmgate/client` v0.1.0, which blobgate imports; they run in hsmgate's CI) against a stand-in of the Transit face with mutual TLS 1.3: a seal and an open, the key exchange of the connection is `X25519MLKEM768`, a service that accepts only ML-KEM refuses
   a client that offers none, final answers are not repeated, retryable ones are repeated and given up after the number of tries, the context of the caller ends the tries.
 - `cmd/blobgate` against the real hsmgate 0.12.2 (`hsmgate dev`, a software token), with and without `tls.require_post_quantum: true`: `hsmgate-key` (`wrap`, the open at start, a refusal of another context,
   the `tls_group` of every call in its audit log, a client without ML-KEM refused when the setting is on); and, as a real process on a cluster of two rqlite nodes, **both modes**: an object written with the key in

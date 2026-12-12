@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/zystem/blobgate/internal/db"
-	"github.com/zystem/blobgate/internal/hsmgate"
 	"github.com/zystem/blobgate/internal/rq"
 	"github.com/zystem/blobgate/internal/seal"
 	"github.com/zystem/blobgate/internal/store"
+	hsmgate "github.com/zystem/hsmgate/client"
 )
 
 func rowsEnv(t *testing.T, url string) {

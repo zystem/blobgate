@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/zystem/blobgate/internal/envfile"
-	"github.com/zystem/blobgate/internal/hsmgate"
 	"github.com/zystem/blobgate/internal/rq"
 	"github.com/zystem/blobgate/internal/seal"
+	hsmgate "github.com/zystem/hsmgate/client"
 )
 
 const storesUsage = `usage: blobgate stores reseal -to hsmgate-rows|local [-dry-run]
