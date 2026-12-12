@@ -3,20 +3,32 @@
 How-to page. The reasons are at the end; the settings are in the table.
 
 The module can keep copies of the whole rqlite database (the module's own tables and the core's) on nodes of its own choice, and put the newest one back into an empty rqlite. The backups do not depend on
-the database: the nodes and the key are in the environment, and a backup is read from the nodes alone.
+the database: the sealed list of the nodes and the key are in the environment, and a backup is read from the nodes alone.
 
 ## Settings (environment; a change needs a restart)
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BLOBGATE_BACKUP_NODES` | none: no backups | JSON list of nodes: `[{"remote": ":sftp,host=h,user=u:/backups", "secrets": {"pass": "..."}}, ...]`. The same node as in a store (`:check` and `blobgate validate` work on it). One node is a backup with no copy: use two. |
+| `BLOBGATE_BACKUP_NODES_SEALED` | none: no backups | The list of the backup nodes, **sealed with `BLOBGATE_BACKUP_KEY`**: the text `blobgate backup-nodes seal` prints (`bbn1.…`). The list itself is JSON, `[{"remote": ":sftp,host=h,user=u:/backups", "secrets": {"pass": "..."}}, ...]`, the same node as in a store (`:check` and `blobgate validate` work on it); it is never kept in the clear. One node is a backup with no copy: use two. `BLOBGATE_BACKUP_NODES` (the list in the clear) is **not read any more**: the program stops and says to seal it. |
 | `BLOBGATE_BACKUP_KEY` | none: refused | At least 16 characters; the sealing key is made of it. **It must be random, not a passphrase** (`openssl rand -hex 32`): the key is made with one SHA-256 and only the length is checked. **Keep it apart from the database and from the nodes** (a backup holds every secret of the database). |
-| `BLOBGATE_BACKUP_PLAINTEXT` | `0` | `1`: no sealing. Not advised. |
 | `BLOBGATE_BACKUP_KEEP` | `7` | Backups kept; older ones are removed after each new one. |
 | `BLOBGATE_BACKUP_MIN_ACKS` | `0` (every node) | Nodes that must take every block. |
 | `BLOBGATE_BACKUP_SECONDS` | `0` (the module does not back up by itself) | Back up every so many seconds; one replica at a time (the lease `backup`). Dangerous when too short: every backup reads the whole database. |
 | `BLOBGATE_RESTORE_FALLBACK` | `0` | `1`: with `BLOBGATE_RESTORE_ON_EMPTY`, when the newest backup does not check out take the newest that does (the state is then older). |
 | `BLOBGATE_RESTORE_ON_EMPTY` | `0` | `1`: at start, a database with no table at all is filled from the newest backup before the module makes its own tables. |
+
+## Seal the list of the nodes
+
+Write the list of the nodes to a file that is not kept (or pipe it in), and seal it with the key of the backups:
+
+```bash
+export BLOBGATE_BACKUP_KEY=$(openssl rand -hex 32)
+blobgate backup-nodes seal -file nodes.json
+```
+
+Prints `bbn1.` and a long text (cut here; 2026-12-12). Put it in `BLOBGATE_BACKUP_NODES_SEALED`. The text opens only with the key it was sealed with (`BLOBGATE_BACKUP_KEY` made it, another key gives
+"does not open"); the command opens its own output again and prints nothing unless it gives the same list back. A list that is not a list of nodes is refused. Delete `nodes.json`. A new key means sealing the list
+again (and exporting the settings again); the backups on the nodes are not touched by that, they are sealed under the key they were made with.
 
 ## Take a backup
 
@@ -51,6 +63,25 @@ restore: the database is not empty: a restore replaces all of it; run it with fo
 
 With `BLOBGATE_RESTORE_ON_EMPTY=1` the module does this itself at start (and starts empty, with a line in the log, when there is no backup at all; it stops when there is one that cannot be read, rather
 than make new tables over what it would have restored).
+
+## Keep the settings of the backups outside the cluster
+
+A restore needs the nodes and the key and nothing else, but if the only copy of them is the Secret of the cluster that was lost, the backups cannot be opened. Export them to keep elsewhere:
+
+```bash
+blobgate backup-nodes export -namespace blobgate > backup-settings.yaml
+```
+
+It opens the backup nodes first and prints nothing unless at least one backup is there. The output is two Secrets, separated by `---`: `blobgate-backup-nodes` (key `nodes`, the list of the nodes **sealed**, so that the passwords of the nodes are not in it) and
+`blobgate-backup-key` (key `key`), the names set by `-name-nodes` and `-name-key`; `-only nodes` or `-only key` prints one of them, so that the two can be kept in two places (**the key apart from the nodes**).
+The words for a person (how many backups were found, the warning about the mode of the file) go to the standard error, so the standard output is the YAML alone. The text holds secrets: write it with mode 0600,
+or send it straight to the place it is kept.
+
+To use it: `kubectl apply -f backup-settings.yaml`; the chart takes the nodes from `backup.existingSecret` and the key from `backup.keySecret` (the key is read from `existingSecret` when `keySecret` is empty). Without a
+cluster, put the two values in files and give `BLOBGATE_BACKUP_NODES_SEALED_FILE` and `BLOBGATE_BACKUP_KEY_FILE` to `blobgate restore`. The sealed list is useless without the key, and the key without the list.
+
+Run (2026-12-12, against a cluster of two rqlite nodes and two local backup nodes): the two documents parse as YAML and hold the values that were set, the nodes are sealed (no password and no node name in the text) and a key with `:`, `#` and quotes comes back as it was;
+a restore with the values read back from files (`_FILE`) brings the data back; nothing is printed when no backup exists. Not run: `kubectl apply` of the output, the chart with `keySecret` on a cluster (only `helm template`).
 
 ## The newest backup is damaged
 

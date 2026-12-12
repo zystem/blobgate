@@ -5,6 +5,17 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+* **`blobgate backup-nodes seal`** seals the list of the backup nodes (with the passwords of the nodes) under `BLOBGATE_BACKUP_KEY`; the text is `BLOBGATE_BACKUP_NODES_SEALED`.
+* **`blobgate backup-nodes export`** prints the settings of the backups (`BLOBGATE_BACKUP_NODES_SEALED`, `BLOBGATE_BACKUP_KEY`) as two Kubernetes Secrets, to keep outside the cluster; it opens the backup nodes first and prints nothing unless a backup is there ([docs/backup.md](docs/backup.md)).
+* Chart: `backup.keySecret` names a second Secret that holds the backup key (the default is `backup.existingSecret`, as before).
+
+### Changed (breaking, for the backups only)
+* **`BLOBGATE_BACKUP_NODES` is not read any more**: the list of the backup nodes holds passwords, and it is only given sealed (`BLOBGATE_BACKUP_NODES_SEALED`, made by `blobgate backup-nodes seal`). With the old variable set the program, and the commands `backup`, `verify`, `restore`, stop and say what to do. The chart reads the key `nodes` of `backup.existingSecret` into the new variable, so that Secret must hold the sealed text.
+
+### Removed
+* `BLOBGATE_BACKUP_PLAINTEXT`: backups are always sealed. A backup that an older version wrote plain is refused with words.
+
 ## [0.18.0] - 2026-12-12
 
 The secrets of the stores can be sealed by hsmgate instead of under a key in the environment. **Nothing is to be done to upgrade**: the default mode is the one of 0.17.1 ([docs/upgrading.md](docs/upgrading.md), [docs/hsmgate.md](docs/hsmgate.md)).

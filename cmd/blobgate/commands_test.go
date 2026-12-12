@@ -89,8 +89,8 @@ func TestBackupCommands(t *testing.T) {
 	rqURL := startRqlite(t)
 	dir := t.TempDir()
 	t.Setenv("BLOBGATE_RQLITE_URL", rqURL)
-	t.Setenv("BLOBGATE_BACKUP_NODES", `[{"remote":":local:`+filepath.Join(dir, "n1")+`"},{"remote":":local:`+filepath.Join(dir, "n2")+`"}]`)
 	t.Setenv("BLOBGATE_BACKUP_KEY", "a-key-for-the-command-test")
+	t.Setenv("BLOBGATE_BACKUP_NODES_SEALED", sealedNodes(t, "a-key-for-the-command-test", `[{"remote":":local:`+filepath.Join(dir, "n1")+`"},{"remote":":local:`+filepath.Join(dir, "n2")+`"}]`))
 	c := rq.New(rqURL)
 	ctx := context.Background()
 	if _, err := c.Exec(ctx, false, rq.S("CREATE TABLE zz (a TEXT)"), rq.S("INSERT INTO zz VALUES ('kept')")); err != nil {
@@ -134,7 +134,7 @@ func TestBackupCommands(t *testing.T) {
 		t.Fatal("no url")
 	}
 	t.Setenv("BLOBGATE_RQLITE_URL", rqURL)
-	t.Setenv("BLOBGATE_BACKUP_NODES", "")
+	t.Setenv("BLOBGATE_BACKUP_NODES_SEALED", "")
 	if _, code := capture(t, func() int { return backupCommand("backup", nil) }); code != 2 {
 		t.Fatal("no nodes")
 	}
@@ -148,7 +148,7 @@ func TestRestoreOnEmptyAndBackupLoop(t *testing.T) {
 	rqURL := startRqlite(t)
 	dir := t.TempDir()
 	t.Setenv("BLOBGATE_RQLITE_URL", rqURL)
-	t.Setenv("BLOBGATE_BACKUP_NODES", `[{"remote":":local:`+filepath.Join(dir, "n1")+`"}]`)
+	t.Setenv("BLOBGATE_BACKUP_NODES_SEALED", sealedNodes(t, "a-key-for-the-loop-test", `[{"remote":":local:`+filepath.Join(dir, "n1")+`"}]`))
 	t.Setenv("BLOBGATE_BACKUP_KEY", "a-key-for-the-loop-test")
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx := context.Background()
