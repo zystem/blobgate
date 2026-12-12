@@ -45,8 +45,7 @@ type Config struct {
 	Nodes     []store.NodeSpec
 	Secrets   store.Secrets
 	MinAcks   int    // nodes that must take every block; 0: all
-	Key       string // the text the sealing key is made of; "" only with Plaintext
-	Plaintext bool   // no sealing (a backup then holds every secret of the database in the clear)
+	Key       string // the text the sealing key is made of
 	Keep      int    // backups kept (DefaultKeep)
 	RqliteURL string
 	Now       func() time.Time
@@ -86,10 +85,10 @@ func (c Config) keep() int {
 
 func (c Config) mirror(ctx context.Context) (*store.Mirror, error) {
 	if len(c.Nodes) == 0 {
-		return nil, errors.New("no backup nodes are set (BLOBGATE_BACKUP_NODES)")
+		return nil, errors.New("no backup nodes are set (BLOBGATE_BACKUP_NODES_SEALED)")
 	}
-	if c.Key == "" && !c.Plaintext {
-		return nil, errors.New("no key for the backups is set (BLOBGATE_BACKUP_KEY); a backup holds every secret of the database, so it is sealed, unless BLOBGATE_BACKUP_PLAINTEXT=1")
+	if c.Key == "" {
+		return nil, errors.New("no key for the backups is set (BLOBGATE_BACKUP_KEY); a backup holds every secret of the database, so it is always sealed")
 	}
 	cfg := store.Config{Kind: "mirror", Nodes: c.Nodes, MinAcks: c.MinAcks}
 	if why := cfg.Check(c.Secrets); why != "" {
@@ -115,18 +114,12 @@ func setDir() string                    { return root + "/" + Set }
 func aad(id string, n int) []byte { return []byte(fmt.Sprintf("%s|%d", id, n)) }
 
 func (c Config) seal(ad cipher.AEAD, id string, n int, plain []byte) []byte {
-	if c.Plaintext {
-		return plain
-	}
 	nonce := make([]byte, ad.NonceSize())
 	_, _ = rand.Read(nonce)
 	return ad.Seal(nonce, nonce, plain, aad(id, n))
 }
 
 func (c Config) open(ad cipher.AEAD, id string, n int, data []byte) ([]byte, error) {
-	if c.Plaintext {
-		return data, nil
-	}
 	if len(data) < ad.NonceSize()+ad.Overhead() {
 		return nil, errors.New("a block is too short")
 	}
@@ -172,11 +165,9 @@ func Backup(ctx context.Context, c Config) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
-	var ad cipher.AEAD
-	if !c.Plaintext {
-		if ad, err = c.aead(); err != nil {
-			return Manifest{}, err
-		}
+	ad, err := c.aead()
+	if err != nil {
+		return Manifest{}, err
 	}
 	resp, err := httpDo(ctx, http.MethodGet, strings.TrimRight(c.RqliteURL, "/")+"/db/backup", nil, -1, "")
 	if err != nil {
@@ -187,7 +178,7 @@ func Backup(ctx context.Context, c Config) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("rqlite: HTTP %d on /db/backup", resp.StatusCode)
 	}
 	now := c.now()
-	man := Manifest{Version: 1, ID: newID(now), Set: Set, Created: now.UTC(), Sealed: !c.Plaintext, BlockSize: BlockSize}
+	man := Manifest{Version: 1, ID: newID(now), Set: Set, Created: now.UTC(), Sealed: true, BlockSize: BlockSize}
 	// the file is compressed as it is read, and cut into blocks as it comes out: memory is one block
 	pr, pw := io.Pipe()
 	var raw int64
@@ -380,15 +371,12 @@ func Verify(ctx context.Context, c Config, id string) (Manifest, error) {
 
 // reader gives the SQLite file of a backup, block by block, as the blocks are read.
 func (c Config) reader(ctx context.Context, m *store.Mirror, man Manifest) (io.Reader, error) {
-	var ad cipher.AEAD
-	var err error
-	if !c.Plaintext {
-		if ad, err = c.aead(); err != nil {
-			return nil, err
-		}
+	ad, err := c.aead()
+	if err != nil {
+		return nil, err
 	}
-	if man.Sealed == c.Plaintext {
-		return nil, fmt.Errorf("the backup is %s and the settings say the opposite (BLOBGATE_BACKUP_PLAINTEXT)", map[bool]string{true: "sealed", false: "not sealed"}[man.Sealed])
+	if !man.Sealed {
+		return nil, errors.New("the backup is not sealed: it was made by a version that could write plain backups, and this one reads sealed ones only")
 	}
 	pr, pw := io.Pipe()
 	go func() {

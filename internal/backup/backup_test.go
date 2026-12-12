@@ -213,7 +213,7 @@ func TestRestoreChecksEveryBlock(t *testing.T) {
 	_ = man
 }
 
-// The key: a wrong key is refused with words; a backup that is sealed is not read as plain, nor the opposite.
+// The key: a wrong key, or none, is refused with words.
 func TestKey(t *testing.T) {
 	r := newRig(t)
 	fill(t, r.url, 1)
@@ -225,22 +225,10 @@ func TestKey(t *testing.T) {
 	if _, err := Verify(context.Background(), bad, ""); err == nil || !strings.Contains(err.Error(), "key") {
 		t.Fatalf("a wrong key: %v", err)
 	}
-	plain := r.cfg
-	plain.Key, plain.Plaintext = "", true
-	if _, err := Verify(context.Background(), plain, ""); err == nil || !strings.Contains(err.Error(), "opposite") {
-		t.Fatalf("%v", err)
-	}
 	none := r.cfg
 	none.Key = ""
 	if _, err := Backup(context.Background(), none); err == nil || !strings.Contains(err.Error(), "BLOBGATE_BACKUP_KEY") {
 		t.Fatalf("no key: %v", err)
-	}
-	// a plain backup is read plain
-	if _, err := Backup(context.Background(), plain); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Verify(context.Background(), plain, ""); err != nil {
-		t.Fatal(err)
 	}
 }
 

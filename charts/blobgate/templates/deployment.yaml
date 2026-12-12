@@ -76,10 +76,10 @@ spec:
             {{- include "blobgate.optEnv" (dict "name" "BLOBGATE_DEEP_CHECK" "value" (ternary "1" "" .Values.config.deepCheck)) | nindent 12 }}
             {{- include "blobgate.optEnv" (dict "name" "BLOBGATE_DEEP_CHECK_BYTES_PER_SECOND" "value" .Values.config.deepCheckBytesPerSecond) | nindent 12 }}
             {{- if .Values.backup.existingSecret }}
-            - name: BLOBGATE_BACKUP_NODES
+            - name: BLOBGATE_BACKUP_NODES_SEALED
               valueFrom: {secretKeyRef: {name: {{ .Values.backup.existingSecret }}, key: nodes}}
             - name: BLOBGATE_BACKUP_KEY
-              valueFrom: {secretKeyRef: {name: {{ .Values.backup.existingSecret }}, key: key}}
+              valueFrom: {secretKeyRef: {name: {{ .Values.backup.keySecret | default .Values.backup.existingSecret }}, key: key}}
             {{- include "blobgate.optEnv" (dict "name" "BLOBGATE_BACKUP_KEEP" "value" .Values.backup.keep) | nindent 12 }}
             {{- include "blobgate.optEnv" (dict "name" "BLOBGATE_BACKUP_SECONDS" "value" .Values.backup.seconds) | nindent 12 }}
             {{- include "blobgate.optEnv" (dict "name" "BLOBGATE_RESTORE_ON_EMPTY" "value" (ternary "1" "" .Values.backup.restoreOnEmpty)) | nindent 12 }}

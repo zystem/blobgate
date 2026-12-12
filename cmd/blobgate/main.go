@@ -77,10 +77,12 @@ func main() {
 			os.Exit(storesCommand(os.Args[2:]))
 		case "seal-key":
 			os.Exit(sealKeyCommand(os.Args[2:]))
+		case "backup-nodes":
+			os.Exit(backupNodesCommand(os.Args[2:]))
 		case "backup", "backups", "verify", "restore":
 			os.Exit(backupCommand(os.Args[1], os.Args[2:]))
 		case "-h", "--help", "help":
-			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + sealKeyUsage + "\n\n" + storesUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
+			fmt.Println(validateUsage + "\n\n" + backupUsage + "\n\n" + backupNodesUsage + "\n\n" + sealKeyUsage + "\n\n" + storesUsage + "\n\n" + tokenUsage + "\n\n" + s3KeyUsage)
 			return
 		}
 	}

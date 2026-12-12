@@ -44,9 +44,10 @@ config:
   deepCheck: false
   deepCheckBytesPerSecond: 0
 
-# Backups of the database (docs/backup.md): a Secret with the keys `nodes` (a JSON list of nodes) and `key`
+# Backups of the database (docs/backup.md): a Secret with the keys `nodes` (the list of nodes, sealed: `blobgate backup-nodes seal`) and `key`
 backup:
   existingSecret: ""     # empty: no backups
+  keySecret: ""          # a second Secret with the key `key` (`blobgate backup-nodes export` makes the two); empty: `key` is read from existingSecret
   keep: 0                # 7
   seconds: 0             # back up by itself every so many seconds; 0: only by hand (`blobgate backup`)
   restoreOnEmpty: false  # at start, an rqlite with no table is filled from the newest backup

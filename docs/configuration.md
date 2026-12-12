@@ -47,7 +47,7 @@ accepted; `blobgate token` makes `v2`.
 ### Secrets as files
 
 Every setting that holds a secret can be given as a file instead of a value: `BLOBGATE_TENANTS_FILE`, `BLOBGATE_TOKEN_FILE`, `BLOBGATE_ADMIN_TOKEN_FILE`, `BLOBGATE_SEAL_KEY_FILE`, `BLOBGATE_SEAL_KEY_SEALED_FILE`,
-`BLOBGATE_BACKUP_NODES_FILE` and `BLOBGATE_BACKUP_KEY_FILE` hold the path of a file whose contents are the value (one trailing newline is dropped). A Kubernetes Secret or a Docker secret mounted as a file
+`BLOBGATE_BACKUP_NODES_SEALED_FILE` and `BLOBGATE_BACKUP_KEY_FILE` hold the path of a file whose contents are the value (one trailing newline is dropped). A Kubernetes Secret or a Docker secret mounted as a file
 then never appears in the environment of the process. The file must not be readable by everyone (mode 0600 or 0400), or the program stops with words; a value and its file both set also stop it. A secret is
 replaced by changing the file and restarting; nothing is rebuilt.
 
@@ -65,7 +65,7 @@ replaced by changing the file and restarting; nothing is rebuilt.
 
 ## Backups of the database (docs/backup.md)
 
-`BLOBGATE_BACKUP_NODES`, `BLOBGATE_BACKUP_KEY`, `BLOBGATE_BACKUP_PLAINTEXT`, `BLOBGATE_BACKUP_KEEP`, `BLOBGATE_BACKUP_MIN_ACKS`, `BLOBGATE_BACKUP_SECONDS`,
+`BLOBGATE_BACKUP_NODES_SEALED`, `BLOBGATE_BACKUP_KEY`, `BLOBGATE_BACKUP_KEEP`, `BLOBGATE_BACKUP_MIN_ACKS`, `BLOBGATE_BACKUP_SECONDS`,
 `BLOBGATE_RESTORE_ON_EMPTY`, `BLOBGATE_RESTORE_FALLBACK`: see the table in [backup.md](backup.md), with defaults and what is dangerous.
 
 ## Commands
@@ -80,6 +80,8 @@ replaced by changing the file and restarting; nothing is rebuilt.
 | `blobgate stores reseal -to hsmgate-rows\|local [-dry-run]` | Seals the secrets of every store again, with hsmgate or with the key of the program; rows already in the format are left; each new value is opened again before it is written, and a row changed meanwhile is not overwritten ([hsmgate.md](hsmgate.md)). |
 | `blobgate s3-key <tenant> <secret>` | Prints the access key and the secret key that a tool of S3 uses with the S3 door ([s3.md](s3.md)). |
 | `blobgate backup` | Takes a backup of rqlite now (docs/backup.md). |
+| `blobgate backup-nodes seal [-file nodes.json]` | Reads the list of the backup nodes (JSON) and prints it sealed with `BLOBGATE_BACKUP_KEY`: the value of `BLOBGATE_BACKUP_NODES_SEALED` ([backup.md](backup.md)). |
+| `blobgate backup-nodes export [-only nodes\|key] [-name-nodes N] [-name-key N] [-namespace NS]` | Prints `BLOBGATE_BACKUP_NODES_SEALED` and `BLOBGATE_BACKUP_KEY` as two Kubernetes Secrets (`---` between them) to keep where the cluster is not; prints nothing unless the nodes open and hold a backup ([backup.md](backup.md)). |
 | `blobgate backups [-json]` | Lists the backups on the nodes, newest first. |
 | `blobgate verify [-id ID \| -all]` | Reads a backup (or every one) whole and checks it; changes nothing. |
 | `blobgate restore [-id ID] [-fallback] [-force]` | Puts a backup into an empty rqlite (with `-force`, into one that is not). |

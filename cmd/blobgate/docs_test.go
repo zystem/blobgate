@@ -51,12 +51,12 @@ func TestEverySettingMetricAndCommandIsDocumented(t *testing.T) {
 		}
 	}
 	cmds := read(t, "../../docs/configuration.md")
-	for _, c := range []string{"validate", "token", "s3-key", "seal-key", "stores", "backup", "backups", "verify", "restore", "version", "help"} {
+	for _, c := range []string{"validate", "token", "s3-key", "seal-key", "stores", "backup-nodes", "backup", "backups", "verify", "restore", "version", "help"} {
 		if !strings.Contains(cmds, "blobgate "+c) && !strings.Contains(cmds, "`"+c+"`") {
 			t.Errorf("the command %s is not in docs/configuration.md", c)
 		}
 	}
-	for _, flag := range []string{"-fallback", "-force", "-all", "-id", "-json", "-secret"} {
+	for _, flag := range []string{"-fallback", "-force", "-only", "-name-nodes", "-name-key", "-namespace", "-all", "-id", "-json", "-secret"} {
 		if !strings.Contains(cmds+read(t, "../../docs/backup.md"), flag) {
 			t.Errorf("the flag %s is in no page", flag)
 		}
