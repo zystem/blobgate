@@ -5,6 +5,10 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-12
+
+The settings of the backups change (**breaking, for the backups only**: read [docs/upgrading.md](docs/upgrading.md) before you update if backups are set); nothing else needs a step.
+
 ### Changed
 * The client of hsmgate is the module `github.com/zystem/hsmgate/client` v0.1.0 (it was `internal/hsmgate`, moved there); no change of behaviour. As a side effect of the module, the client certificate and the CA file of hsmgate are read again when they change, so a renewal by cert-manager is seen without a restart. Run against the real hsmgate 0.12.2 (software token), with and without `require_post_quantum`; not run: a renewal of the certificate under a running blobgate.
 
