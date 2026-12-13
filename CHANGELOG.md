@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* **The program in the image and the one in the archive are the same file.** Both builds use `-trimpath -buildvcs=false` and write the commit with `-X main.commit`; `blobgate version` prints a second line, `commit <sha>` (the first line is as before). Until now the archives carried the stamp of the go tool with `vcs.modified=true` (the release job had written `meta.json` and `dist/` into the folder), and the image carried none, so their SHA-256 differed. `tools/release/check.py same` builds both for `amd64` and `arm64` and compares them, and `tools/release/check.py clean` refuses a tree that is not clean; CI runs both, the release job runs `clean`. Run on 2026-12-14 on this machine: `same` for `amd64` and `arm64`, identical; `clean` on a clean clone and on one with an extra file. Not run: a release made with it.
+
 ## [0.19.0] - 2026-12-12
 
 The settings of the backups change (**breaking, for the backups only**: read [docs/upgrading.md](docs/upgrading.md) before you update if backups are set); nothing else needs a step.

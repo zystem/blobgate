@@ -87,7 +87,7 @@ replaced by changing the file and restarting; nothing is rebuilt.
 | `blobgate backups [-json]` | Lists the backups on the nodes, newest first. |
 | `blobgate verify [-id ID \| -all]` | Reads a backup (or every one) whole and checks it; changes nothing. |
 | `blobgate restore [-id ID] [-fallback] [-force]` | Puts a backup into an empty rqlite (with `-force`, into one that is not). |
-| `blobgate version` | The version of the program (`dev` for a build that is not a release). |
+| `blobgate version` | Two lines: `blobgate X.Y.Z` (`dev` for a build that is not a release) and `commit <sha>` (the commit it was built from; `unknown` for a build that is not a release). |
 | `blobgate help` | The usage of all of them. |
 
 ## Admin calls (`Authorization: Bearer $BLOBGATE_ADMIN_TOKEN`)

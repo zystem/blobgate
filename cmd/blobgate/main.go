@@ -32,6 +32,13 @@ import (
 // version is set at build time (-ldflags "-X main.version=1.2.3"); "dev" is a build that was not made for a release.
 var version = "dev"
 
+// commit is the commit the release was built from (-ldflags "-X main.commit=<sha>"); "unknown" is a build that was not made for a release. It is written by the build, not by the version control stamp
+// of the go tool (the builds use -buildvcs=false: that stamp says "modified" for any file the build itself leaves in the folder, and the build of the image has no .git at all).
+var commit = "unknown"
+
+// versionText is what `blobgate version` prints: the first line is the version, as it always was.
+func versionText() string { return "blobgate " + version + "\ncommit " + commit }
+
 func fatal(msg string) {
 	fmt.Fprintln(os.Stderr, "storage: "+msg)
 	os.Exit(2)
@@ -67,7 +74,7 @@ func main() {
 		case "validate":
 			os.Exit(validate(os.Args[2:]))
 		case "version", "-v", "--version":
-			fmt.Println("blobgate", version)
+			fmt.Println(versionText())
 			return
 		case "token":
 			os.Exit(tokenCommand(os.Args[2:]))
