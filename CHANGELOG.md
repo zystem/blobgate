@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* The client of hsmgate is `github.com/zystem/hsmgate/client` v0.1.1 (it was v0.1.0). The only change is that its TLS handshake offers the ALPN protocol `http/1.1`. **A service of hsmgate that requires ALPN** (a change of hsmgate, not released when this was written) **refuses v0.1.0 with `tls: internal error`**, so with such a service blobgate 0.19.1 and older cannot reach it, in every mode that uses hsmgate (`hsmgate-key`, `hsmgate-rows`, the key of the backups). A service without the requirement accepts v0.1.1 too, so the update is safe in both orders: **update blobgate before the hsmgate service is updated**. Test `TestHsmgateClientOffersALPN`: a stand-in that refuses a handshake with no ALPN protocol; it fails with v0.1.0 and passes with v0.1.1. Run on 2026-12-14 against the real hsmgate 0.12.2 (software token), with and without `require_post_quantum`; not run: a service of hsmgate that requires ALPN (it was not released), a card.
+
 ## [0.19.1] - 2026-12-14
 
 The program in the image and the one in the archive are the same file, and `blobgate version` prints the commit. **Nothing is to be done to upgrade** ([docs/upgrading.md](docs/upgrading.md)).
