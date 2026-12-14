@@ -443,8 +443,15 @@ func TestOldNamesOfTheSettings(t *testing.T) {
 	})
 	req, _ := http.NewRequest("GET", p.url("/v1/admin/stores"), nil)
 	req.Header.Set("Authorization", "Bearer "+adminT)
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
-		t.Fatalf("admin with the old names: %v %v", err, resp)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("admin with the old names: %v", err)
+	}
+	defer resp.Body.Close()
+	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != 200 {
+		_ = p.cmd.Process.Kill() // the log is read after the program has ended: it is written by another goroutine until then
+		_ = p.cmd.Wait()
+		t.Fatalf("admin with the old names: %d %s\nthe log of the program:\n%s", resp.StatusCode, body, p.log.String())
 	}
 }
 
