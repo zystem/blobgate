@@ -5,6 +5,15 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-14
+
+Dependencies are updated. **Nothing is to be done to upgrade** ([docs/upgrading.md](docs/upgrading.md)).
+
+### Changed
+* Go modules: `github.com/aws/aws-sdk-go-v2` 1.48.0 → 1.49.1, `service/s3` 1.116.0 → 1.118.1, `credentials` 1.21.3 → 1.21.11, `smithy-go` 1.28.9 → 1.29.0, `github.com/rclone/rclone` 1.76.0 → 1.76.1, `golang.org/x/net` 0.64.0 → 0.65.0, and the indirect ones (`x/crypto` 0.61.0, `x/sys` 0.51.0, `x/term` 0.49.0, `x/text` 0.45.0, `pkg/sftp` 1.13.13, the other `aws-sdk-go-v2` modules, `otel` 1.47.0). **`github.com/jlaffaye/ftp` (an indirect dependency, through rclone) is a pre-release version, `v0.2.5-0.20261123020948-2ec04ba41be0`**, because rclone 1.76.1 asks for it. **The FTP backend of rclone is built into blobgate** (`internal/store/backends.go`), so the stores of type `ftp` use it; it was not tried against an FTP server for this release (see below). `service/s3` 1.119.0 is not taken: the Go checksum database did not know it on 2026-12-14.
+* GitHub Actions: `sigstore/cosign-installer` 4.1.3 → 4.1.4, `github/codeql-action/upload-sarif` 4.39.4 → 4.39.6 (pinned by commit, as before). Not part of the program.
+* Run on 2026-12-14: the tests, the analysis and the build of both pull requests in CI (all checks passed), and CI on `main` after the merge. Not run: a store of type `ftp` against a real FTP server with the new library, the stores against real S3 servers with the new SDK beyond what the tests do, Ceph, Kubernetes.
+
 ## [0.19.2] - 2026-12-14
 
 The client of hsmgate offers ALPN, which hsmgate 0.13.0 requires. **Nothing is to be done to upgrade, but update blobgate before hsmgate 0.13.0** ([docs/upgrading.md](docs/upgrading.md)).
