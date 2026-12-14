@@ -38,8 +38,12 @@ GitHub accounts: `https://github.com/<login>.keys` for the keys, and the signing
 
 ## The build is repeatable
 
-The same source with the same Go version gives the same bytes: `CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=X.Y.Z" ./cmd/blobgate` twice gives one SHA-256, and CI checks it on every change
-(`reproducible` in `ci.yml`). Build it yourself with the Go version in `go.mod` and compare with the binary in the release.
+The same source with the same Go version gives the same bytes: `CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=X.Y.Z -X main.commit=<the commit of the tag>" ./cmd/blobgate` twice gives one SHA-256, and CI checks it on every change
+(`reproducible` in `ci.yml`). Build it yourself with the Go version in `go.mod` and compare with the binary in the release (`blobgate version` prints the version and the commit it was built from).
+
+**The program in the image is the same file as the one in the archive**, for each of `amd64` and `arm64`: the Dockerfile and the workflow use the same flags, and `python3 -I tools/release/check.py same` builds both and compares their SHA-256 (CI runs it on every change).
+The commit is written by the build (`-X main.commit`), not by the stamp of the go tool: `-buildvcs=false`, because that stamp says `modified` for any file the build leaves in the folder (the release job writes `meta.json` and `dist/`), and the build of the image has no `.git`. `tools/release/check.py clean` stops a release that starts from a tree that is not clean.
+Releases up to 0.19.0 have the stamp (`vcs.modified=true`, module version `+dirty`) in the archives and none in the image, so their two programs differ in those bytes (checked on 0.19.0, arm64: only the output of `go version -m` differed).
 
 ## What was run
 

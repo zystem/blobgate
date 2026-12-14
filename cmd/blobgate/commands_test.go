@@ -199,3 +199,16 @@ func TestEnvInt(t *testing.T) {
 	}
 	_ = bytes.MinRead
 }
+
+// `blobgate version`: the first line is the version as it always was, the second the commit; a build that was not made for a release says "dev" and "unknown".
+func TestVersionText(t *testing.T) {
+	if got := versionText(); got != "blobgate dev\ncommit unknown" {
+		t.Fatalf("%q", got)
+	}
+	old, oldC := version, commit
+	t.Cleanup(func() { version, commit = old, oldC })
+	version, commit = "1.2.3", "0123456789abcdef0123456789abcdef01234567"
+	if got := versionText(); got != "blobgate 1.2.3\ncommit 0123456789abcdef0123456789abcdef01234567" {
+		t.Fatalf("%q", got)
+	}
+}
