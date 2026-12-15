@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* Nothing in the program. The dependencies of 0.19.3 were tried against real servers on 2026-12-15, on a cluster of three rqlite nodes (10.5.1, `tools/rqcluster`): the FTP library `jlaffaye/ftp` `v0.2.5-0.20261123020948-2ec04ba41be0` and the AWS SDK `service/s3` 1.118.1 pass `TestRealWebDAVAndFTPMirror`, `TestRealNodeAwayAndLostDisk` and `TestRealThreeKindsAndNames` (SFTPGo, `drakkan/sftpgo:latest` with the digest `sha256:0696fa76dce518256ab2defbe64be3a2cc8ec3c64e419069ba35a877cc3f236a`, over FTP) and `TestRealSeaweedS3` (SeaweedFS 3.85); the same tests pass on 0.19.2 (`jlaffaye/ftp` v0.2.4, `service/s3` 1.116.0). Not run: Ceph, an FTP server other than SFTPGo, FTP with TLS, a connection cut in the middle of a transfer.
+
 ## [0.19.3] - 2026-12-14
 
 Dependencies are updated. **Nothing is to be done to upgrade** ([docs/upgrading.md](docs/upgrading.md)).
