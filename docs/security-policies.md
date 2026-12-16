@@ -31,7 +31,7 @@ What the project does about its dependencies, its code, its secrets and its rele
 
 ## VEX: findings that do not affect the program
 
-`govulncheck` runs on every change and fails the build for a vulnerability whose code the program **calls**. A vulnerability in a module that is required but whose vulnerable code is **not called** does not fail it; such findings are
+`govulncheck` runs on every change and once a day (`.github/workflows/govulncheck.yml`) and fails the build for a vulnerability whose code the program **calls**. A vulnerability in a module that is required but whose vulnerable code is **not called** does not fail it; such findings are
 accounted for in an [OpenVEX](https://openvex.dev) document, [`vex/blobgate.openvex.json`](../vex/blobgate.openvex.json), with the status `not_affected` and the reason (`vulnerable_code_not_present`). It is made by
 
 ```bash
