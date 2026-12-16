@@ -59,5 +59,43 @@ func TestRoundTripAndDamage(t *testing.T) {
 func FuzzOpen(f *testing.F) {
 	f.Add("v1.00")
 	k := Key("k")
-	f.Fuzz(func(t *testing.T, s string) { _, _ = Open(k, "s", s) })
+	f.Fuzz(func(t *testing.T, s string) {
+		if plain, err := Open(k, "s", s); err == nil {
+			// what opens opens only for its own store, and sealing it again gives something that opens to the same text
+			if _, oerr := Open(k, "another-store", s); oerr == nil {
+				t.Fatal("a sealed text opened for another store")
+			}
+			again, serr := Seal(k, "s", plain)
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			if back, oerr := Open(k, "s", again); oerr != nil || back != plain {
+				t.Fatalf("sealed again: %v", oerr)
+			}
+		}
+	})
+}
+
+// Seal then Open gives the text back; a changed character is refused.
+func FuzzSealRoundTrip(f *testing.F) {
+	k := Key("k")
+	f.Add("secret", 2)
+	f.Fuzz(func(t *testing.T, plain string, flip int) {
+		s, err := Seal(k, "s", plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back, err := Open(k, "s", s); err != nil || back != plain {
+			t.Fatalf("round trip: %v", err)
+		}
+		if flip < 0 {
+			flip = -(flip + 1)
+		}
+		i := flip % len(s)
+		bad := []byte(s)
+		bad[i] ^= 0x01
+		if back, err := Open(k, "s", string(bad)); err == nil && back == plain && string(bad) != s {
+			t.Fatalf("a changed byte %d of %d opened to the same text", i, len(s))
+		}
+	})
 }

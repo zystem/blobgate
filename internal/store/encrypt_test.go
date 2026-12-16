@@ -65,7 +65,50 @@ func FuzzOpen(f *testing.F) {
 	c, _ := NewCipher(1, map[string]string{"1": "the-first-key-of-the-test"})
 	s, _ := c.Seal("k", "g", 0, []byte("x"))
 	f.Add(s)
-	f.Fuzz(func(t *testing.T, data []byte) { _, _ = c.Open("k", "g", 0, data) })
+	f.Fuzz(func(t *testing.T, data []byte) {
+		got, err := c.Open("k", "g", 0, data)
+		if err == nil {
+			// whatever opens is what Seal makes: sealed again for the same place it opens to the same bytes, and in another place it does not open
+			again, serr := c.Seal("k", "g", 0, got)
+			if serr != nil {
+				t.Fatal(serr)
+			}
+			if back, oerr := c.Open("k", "g", 0, again); oerr != nil || string(back) != string(got) {
+				t.Fatalf("sealed again: %v", oerr)
+			}
+			if _, oerr := c.Open("k", "g", 1, data); oerr == nil {
+				t.Fatal("a block opened in the place of another block")
+			}
+		}
+	})
+}
+
+// A block that Seal made opens to what was sealed, and a changed byte anywhere is refused.
+func FuzzSealOpenRoundTrip(f *testing.F) {
+	c, _ := NewCipher(1, map[string]string{"1": "the-first-key-of-the-test"})
+	f.Add([]byte("hello"), 3)
+	f.Add([]byte{}, 0)
+	f.Fuzz(func(t *testing.T, plain []byte, flip int) {
+		s, err := c.Seal("k", "g", 0, plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.Open("k", "g", 0, s)
+		if err != nil || string(got) != string(plain) {
+			t.Fatalf("round trip: %v", err)
+		}
+		if len(s) == 0 {
+			return
+		}
+		if flip < 0 {
+			flip = -(flip + 1)
+		}
+		bad := append([]byte(nil), s...)
+		bad[flip%len(bad)] ^= 0x01
+		if _, err := c.Open("k", "g", 0, bad); err == nil {
+			t.Fatalf("a changed byte %d of %d was not refused", flip%len(bad), len(bad))
+		}
+	})
 }
 
 // Two spellings of one number that an older version of the module saved: one key if the texts are the same, an error if they are not, and the same at every start.

@@ -124,23 +124,14 @@ func (s *Server) s3Object(w http.ResponseWriter, r *http.Request, call *auth.S3C
 				UploadID string `xml:"UploadId"`
 			}{NS: s3NS, Bucket: bucket, Key: key, UploadID: got.ID})
 		case upload != "":
-			var in struct {
-				Parts []struct {
-					N    int    `xml:"PartNumber"`
-					ETag string `xml:"ETag"`
-				} `xml:"Part"`
-			}
 			raw, ok := readSmallBody(w, r, call, body, smallBody)
 			if !ok {
 				return
 			}
-			if xml.Unmarshal(raw, &in) != nil || len(in.Parts) == 0 {
+			parts, ok := parseCompleteBody(raw)
+			if !ok {
 				s3Fail(w, r, 400, "MalformedXML", "the body is <CompleteMultipartUpload> with <Part><PartNumber> and <ETag>")
 				return
-			}
-			parts := make([][]any, len(in.Parts))
-			for i, p := range in.Parts {
-				parts[i] = []any{p.N, strings.Trim(p.ETag, `"`)}
 			}
 			js, _ := json.Marshal(map[string]any{"parts": parts})
 			do(http.MethodPost, url.Values{"upload": {upload}}, bytes.NewReader(js), int64(len(js)))
@@ -222,4 +213,22 @@ func (s *Server) putPartBytes(r *http.Request, cw *s3w, tenant, bucket, key, upl
 	}
 	_ = json.Unmarshal(cw.buf.Bytes(), &got)
 	return got.ETag, true
+}
+
+// parseCompleteBody reads the body of CompleteMultipartUpload into the parts [number, etag] that the native call takes (the quotes of an ETag are taken off). False when it is not that XML or has no part.
+func parseCompleteBody(raw []byte) ([][]any, bool) {
+	var in struct {
+		Parts []struct {
+			N    int    `xml:"PartNumber"`
+			ETag string `xml:"ETag"`
+		} `xml:"Part"`
+	}
+	if xml.Unmarshal(raw, &in) != nil || len(in.Parts) == 0 {
+		return nil, false
+	}
+	parts := make([][]any, len(in.Parts))
+	for i, p := range in.Parts {
+		parts[i] = []any{p.N, strings.Trim(p.ETag, `"`)}
+	}
+	return parts, true
 }
