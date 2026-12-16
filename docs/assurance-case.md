@@ -31,7 +31,7 @@ call that crosses a boundary is authenticated (a token, a grant, the admin token
 | Cryptographic failures | the standard library and `x/crypto` only; AES-256-GCM with random nonces and a key per generation for blocks; no SHA-1, no CBC, no home-made primitive; TLS 1.2 or later when TLS is on; certificates of nodes are verified (rclone's default) | `internal/store/encrypt_test.go`, `internal/tlsutil` |
 | Insecure deserialisation, unbounded input | bodies are bounded (8 MiB a block, 1 MiB for JSON), JSON is read with limits, ranges are bounded (256 MiB), the number of parts is bounded (10000) | `TestRefusalsOfTheCoreAPI`, `TestWrongDigestLeavesNothing` |
 | Race conditions and data loss on a crash | one row fixes an object; the cleanup is written in the same transaction; the repair is idempotent; found by killing the process at every step | `TestCrashAtEveryStep`, `TestKillNineInTheMiddleOfAWrite`, `TestConcurrentReplacementsLeaveOneGeneration`; the tests run under `-race` |
-| Components with known vulnerabilities | `govulncheck` on every change, Dependabot, dependency review, Trivy on the image | CI |
+| Components with known vulnerabilities | `govulncheck` on every change and once a day (`.github/workflows/govulncheck.yml`), Dependabot, dependency review, Trivy on the image | CI |
 | Resource exhaustion | the blocks held for reads and sealing, and the writes to one node at once, are bounded; the repair is one block at a time | `internal/api` (`MaxReads`), `internal/store` (`NodeWrites`); not load-tested for abuse |
 | Logging and monitoring failures | one structured line per request, metrics of errors of nodes and of the repair queue, `readyz` tells when the database is away | `docs/metrics.md` |
 
