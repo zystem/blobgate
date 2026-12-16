@@ -1,7 +1,7 @@
 name: release
 # A tag vX.Y.Z (or vX.Y.Z-rc.1) tests the tagged commit, then publishes: the image (ghcr.io/<owner>/blobgate, linux/amd64 and linux/arm64, with provenance and an SBOM), the chart
 # (oci://ghcr.io/<owner>/charts/blobgate) and a GitHub release with the program for linux/amd64 and linux/arm64, its checksums and the bill of materials. Everything is signed keyless with the identity
-# of this workflow (cosign, recorded in the public Sigstore log) and has a build provenance attestation; there is no private key of the project. docs/verifying-releases.md says how to check it.
+# of this workflow (cosign, recorded in the public Sigstore log) and has a build provenance attestation (SLSA Build L2, checked by this job with `gh attestation verify`; the bundle is a release asset, <file>.intoto.jsonl); there is no private key of the project. docs/verifying-releases.md says how to check it.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
@@ -120,11 +120,23 @@ jobs:
             cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
           done
       - name: provenance of the files
+        id: files
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.tar.gz
             dist/blobgate-*.tgz
+      # the bundle goes up as <file>.intoto.jsonl next to each file, and the job checks its own files and the image and the chart against it and against GitHub: a failure fails the release
+      - name: the provenance is checked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.v.outputs.tag }}
+          BUNDLE: ${{ steps.files.outputs.bundle-path }}
+          OWNER: ${{ steps.v.outputs.owner }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          CHART_DIGEST: ${{ steps.chart.outputs.digest }}
+        run: python3 -I tools/release/check.py attest --repo "$REPO" --tag "$TAG" --bundle "$BUNDLE" --dist dist --oci "oci://ghcr.io/${OWNER}/blobgate@${IMAGE_DIGEST}" --oci "oci://ghcr.io/${OWNER}/charts/blobgate@${CHART_DIGEST}"
       - name: the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,4 +156,4 @@ jobs:
             echo "Signatures, provenance and how to check them: docs/verifying-releases.md"
           } >> notes.md
           flags=(); [ "$PRE" = true ] && flags+=(--prerelease)
-          gh release create "$TAG" dist/*.tar.gz dist/checksums.txt dist/blobgate.spdx.json "dist/blobgate-${VER}.tgz" dist/*.sigstore.json --title "blobgate $VER" --notes-file notes.md "${flags[@]}" --verify-tag
+          gh release create "$TAG" dist/*.tar.gz dist/checksums.txt dist/blobgate.spdx.json "dist/blobgate-${VER}.tgz" dist/*.sigstore.json dist/*.intoto.jsonl --title "blobgate $VER" --notes-file notes.md "${flags[@]}" --verify-tag

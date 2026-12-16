@@ -19,6 +19,45 @@ gh attestation verify blobgate_X.Y.Z_linux_amd64.tar.gz -R zystem/blobgate
 
 The first line checks the files against the list, the second that the list was signed by the workflow, the third the build provenance (which commit, which workflow).
 
+The third command prints (2026-12-16, against the release 0.19.3; the lines about the policy are kept, nothing else is cut):
+
+```
+Loaded digest sha256:927baa909a7f69fa483a7e47e137b57fc0c4301aea9b324d3167be2d1404323e for file://blobgate_0.19.3_linux_amd64.tar.gz
+Loaded 1 attestation from GitHub API
+
+The following policy criteria will be enforced:
+- Predicate type must match:................ https://slsa.dev/provenance/v1
+- Source Repository Owner URI must match:... https://github.com/zystem
+- Source Repository URI must match:......... https://github.com/zystem/blobgate
+- Subject Alternative Name must match regex: (?i)^https://github\.com/zystem/blobgate/
+- OIDC Issuer must match:................... https://token.actions.githubusercontent.com
+
+✓ Verification succeeded!
+
+The following 1 attestation matched the policy criteria
+
+- Attestation #1
+  - Build repo:..... zystem/blobgate
+  - Build workflow:. .github/workflows/release.yml@refs/tags/v0.19.3
+  - Signer repo:.... zystem/blobgate
+  - Signer workflow: .github/workflows/release.yml@refs/tags/v0.19.3
+```
+
+When `gh` is not at a terminal it prints nothing and only the exit code (0) tells; add `--format json` to read the result.
+
+## The provenance (SLSA)
+
+Every archive, the chart and the image has a signed provenance made by GitHub artifact attestations (`actions/attest-build-provenance`, in the release job that built it): the commit, the workflow and the tag, signed keyless and recorded in the public Sigstore log.
+**The level is SLSA Build L2**: the provenance is made by the platform and signed with a key the build steps cannot reach, but the build runs in `release.yml` itself, whose steps this project controls. L3 would need the build in a reusable workflow that the project's own steps cannot change; that is **not set up and not claimed**.
+
+From the first release made after this change the attestation bundle is also a release asset next to each archive and chart, `<file>.intoto.jsonl` (one bundle that names every file; each copy is the same), so that it can be checked without a call to GitHub:
+
+```bash
+gh attestation verify blobgate_X.Y.Z_linux_amd64.tar.gz -R zystem/blobgate --bundle blobgate_X.Y.Z_linux_amd64.tar.gz.intoto.jsonl
+```
+
+The release job runs `gh attestation verify` itself on every archive and the chart (from the bundle, and from GitHub), and on the image and the chart in the registry, with the workflow `release.yml` of this repository and the tag as the policy (`python3 -I tools/release/check.py attest`). A failure fails the release, after the image is pushed and before the release is created.
+
 ## The image and the chart
 
 ```bash
@@ -48,3 +87,5 @@ Releases up to 0.19.0 have the stamp (`vcs.modified=true`, module version `+dirt
 ## What was run
 
 The repeatable build and the checks of the workflows: run in CI. The commands above, against the release 0.2.0 (the first with signatures; 0.1.0 has the checksums only), on 2026-11-13: `sha256sum -c checksums.txt` passed for both archives; `gh attestation verify` passed (exit 0) for the amd64 archive and for the image; the image started and printed `blobgate 0.2.0`. `cosign verify` and `cosign verify-blob` were **not run** (cosign is not installed on the machine that made the release).
+
+On 2026-12-16: `gh attestation verify` for the archives of the release 0.19.3 and for its image (by digest), with the workflow and the tag as the policy, passed (exit 0), and failed (exit 1) for a changed file, for the tag of another release and for an `--oci` that is not a reference. `tools/release/check.py attest` ran on those files, with the bundle from `gh attestation download` (it named the three files; the copies `<file>.intoto.jsonl` were made and passed). **Not run**: the step in the release job (the first release that has it is the next one made), and whether the check `Signed-Releases` of Scorecard counts the `.intoto.jsonl` assets (to be read on the first run after that release).
