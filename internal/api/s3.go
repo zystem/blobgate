@@ -241,17 +241,12 @@ func (s *Server) s3List(w http.ResponseWriter, r *http.Request, m *store.Mirror,
 }
 
 func (s *Server) s3Delete(w http.ResponseWriter, r *http.Request, call *auth.S3Call, tenant, bucket string, body io.Reader) {
-	var in struct {
-		Quiet   bool `xml:"Quiet"`
-		Objects []struct {
-			Key string `xml:"Key"`
-		} `xml:"Object"`
-	}
 	raw, ok := readSmallBody(w, r, call, body, 4<<20)
 	if !ok {
 		return
 	}
-	if xml.Unmarshal(raw, &in) != nil || len(in.Objects) == 0 || len(in.Objects) > maxDelete {
+	in, ok := parseDeleteBody(raw)
+	if !ok {
 		s3Fail(w, r, 400, "MalformedXML", fmt.Sprintf("the body is <Delete> with 1..%d <Object><Key>", maxDelete))
 		return
 	}
@@ -283,4 +278,20 @@ func (s *Server) s3Delete(w http.ResponseWriter, r *http.Request, call *auth.S3C
 		}
 	}
 	s3Reply(w, 200, out)
+}
+
+type deleteBody struct {
+	Quiet   bool `xml:"Quiet"`
+	Objects []struct {
+		Key string `xml:"Key"`
+	} `xml:"Object"`
+}
+
+// parseDeleteBody reads the body of DeleteObjects: 1..maxDelete objects. False when it is not that XML or the count is out of range.
+func parseDeleteBody(raw []byte) (deleteBody, bool) {
+	var in deleteBody
+	if xml.Unmarshal(raw, &in) != nil || len(in.Objects) == 0 || len(in.Objects) > maxDelete {
+		return deleteBody{}, false
+	}
+	return in, true
 }
