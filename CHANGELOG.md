@@ -5,6 +5,10 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+## [0.19.4] - 2026-12-17
+
+The program is the same in what it does: functions that were too long are split, and three new checks run in CI. **Nothing is to be done to upgrade** ([docs/upgrading.md](docs/upgrading.md)).
+
 ### Added
 * **`golangci-lint` runs on every pull request and push to `main`** (`.github/workflows/golangci-lint.yml`, v2.16.0, built with the Go of `go.mod`), with an explicit list of linters in `.golangci.yml`: `govet`, `staticcheck`, `ineffassign`, `errcheck`, `gocyclo` (threshold 30), `misspell`, `unused`, `gosec` and `gofmt`. It replaces the Go Report Card, which was shut down. The first run showed 149 findings, with the output cut to 50 per linter (the tool's default; the cut was lifted in `.golangci.yml`, and `gosec` alone then showed 106 and `gocyclo` 97 at the threshold 15). All are mended: a dropped error is written `_ =` (`queue` of the repair queue logs and counts what it cannot write, so the two background calls that ignore its result say so), 84 `//nolint:gosec` in test files carry the reason next to them, the modes of scratch files and directories in tests are tighter where the test allows (33 changed), `ineffassign` and the `staticcheck` rewrites are done, and 19 functions above the threshold were split (7 in the program: `main`, `admin`, `(*Mirror).put`, `putObject`, `Config.Check`, `VerifySigV4`, `complete`; 12 tests) with no change of behaviour: `go test ./...`, the process test of a killed leader and 60 s of `FuzzStoreBody` pass. No linter was dropped; the threshold of `gocyclo` is 30, the default of the tool, and at 15 the count is 97 functions (a later change may lower it). Not run: the workflow itself (the first run is this pull request). See [docs/linting.md](docs/linting.md).
 * **`FuzzStoreBody` reached the node checks only now**: its seeds named the kind `nodes`, which `Config.Check` refuses at once; they name `mirror` as the program does.
