@@ -6,6 +6,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Fixed
+* `docs/verifying-releases.md` said that the workflow of Scorecard is not in the repository; it is (`.github/workflows/scorecard.yml`, on every push to `main`). The page now says what the run after the release 0.19.4 shows for `Signed-Releases` and what it does not show.
+
+### Fixed
 * **`FuzzParseCopySource` wrote the pair back without encoding the bucket**, so the input `%25/0` (the bucket `%`) failed the round trip on the first pull request that ran `fuzz-pr.yml` on a new head. The fault was in the target, not in `parseCopySource`: the whole path is URL-encoded by a client, the bucket too. The target now encodes both and `%25/0` is a seed. 60 s of the target after the change (490 thousand runs) found nothing.
 
 ### Changed
