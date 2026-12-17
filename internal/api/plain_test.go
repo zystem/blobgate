@@ -27,7 +27,7 @@ func (r *rig) plainDo(method, path string, hdr map[string]string, body io.Reader
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, data, resp.Header
 }
@@ -77,6 +77,10 @@ func TestPlainHTTPAccess(t *testing.T) {
 	if code, _, _ := r.plainDo("GET", obj, map[string]string{"If-Match": `"other"`}, nil); code != 412 {
 		t.Fatalf("If-Match that does not match: %d", code)
 	}
+	plainRanges(t, r, body, etag)
+}
+
+func plainRanges(t *testing.T, r *rig, body []byte, etag string) {
 	// ranges of every shape, with Content-Range
 	for name, c := range map[string]struct {
 		rng      string

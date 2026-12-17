@@ -145,10 +145,10 @@ func TestPurgepathAsksAgainWhoOwnsTheDirectory(t *testing.T) {
 	// a directory that nothing owns is removed, as before
 	stray := "gone~0123456789abcdef01234567"
 	for i, n := range m.Nodes {
-		if err := os.MkdirAll(filepath.Join(r.nodes[i], stray), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(r.nodes[i], stray), 0o750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(r.nodes[i], stray, "0"), []byte("x"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(r.nodes[i], stray, "0"), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := r.dbc.Exec(ctx, false, rq.S("INSERT INTO storage_repair (store, key, node, op, since, attempts, next_at, last_error) VALUES ('main', ?, ?, 'purgepath', ?, 0, 0, '')", stray, n.ID, time.Now().Unix())); err != nil {

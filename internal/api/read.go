@@ -150,7 +150,7 @@ func (s *Server) streamRange(w http.ResponseWriter, r *http.Request, m *store.Mi
 		defer func() { <-s.reads }()
 		data, bad, err := m.ReadBlockBad(r.Context(), layout.EntryPath(o.dir(full), o.generation, i, o.blocks[i]), layout.Digest(o.blocks[i]), o.storedLen(i))
 		if len(bad) > 0 { // a copy that is there and is wrong: a good one is put in its place (the task is made even when this read ends with an error)
-			s.queue(context.WithoutCancel(r.Context()), m.Name, layout.BlockKey(o.dir(full), o.generation, i)+layout.Suffix(o.blocks[i]), "copy", bad)
+			_ = s.queue(context.WithoutCancel(r.Context()), m.Name, layout.BlockKey(o.dir(full), o.generation, i)+layout.Suffix(o.blocks[i]), "copy", bad) // best effort: queue logs and counts a task it could not write
 		}
 		if err != nil || o.enc == 0 {
 			return data, err
@@ -190,8 +190,7 @@ func (s *Server) streamRange(w http.ResponseWriter, r *http.Request, m *store.Mi
 	}
 	for i := first; ; i++ {
 		_, werr := w.Write(slice(i, data))
-		data = nil
-		s.unhold(tenantOfKey(full), heldRead) // the block is out of memory once it is sent: a client that is slow holds a place for as long as it takes the block, and not a slot of reads
+		s.unhold(tenantOfKey(full), heldRead) // `data` is not read again before it is set anew, so the block is out of memory once it is sent: a client that is slow holds a place for as long as it takes the block, and not a slot of reads
 		if werr != nil || i == last {
 			return
 		}

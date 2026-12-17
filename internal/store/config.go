@@ -62,7 +62,7 @@ func ValidLabel(l string) bool {
 	}
 	for i := 0; i < len(l); i++ {
 		c := l[i]
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '.' && c != '_' && c != '-' {
 			return false
 		}
 	}
@@ -84,7 +84,7 @@ func ValidName(n string) bool {
 	}
 	for i := 0; i < len(n); i++ {
 		c := n[i]
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
 			return false
 		}
 	}
@@ -124,71 +124,92 @@ func (c Config) Check(s Secrets) string {
 	if c.Layout > CurrentLayout {
 		return fmt.Sprintf("layout %d is newer than this program knows (%d)", c.Layout, CurrentLayout)
 	}
-	if c.Encrypt != nil || len(s.EncKeys) > 0 {
-		if c.Encrypt != nil && (c.Encrypt.KeyID == 0 || s.EncKeys[strconv.FormatUint(uint64(c.Encrypt.KeyID), 10)] == "") {
-			return "encryption.key_id is the id of a key in encryption.keys (ids are numbers from 1)"
-		}
-		for id, k := range s.EncKeys {
-			// the id is written in one way only: "1" and "01" are the same number, and a map of keys that holds both would have the program pick one of two key texts for the id that ciphertext names
-			if n, err := strconv.ParseUint(id, 10, 32); err != nil || n == 0 || strconv.FormatUint(n, 10) != id {
-				return fmt.Sprintf("a key id is a number from 1, written in decimal with no sign and no leading zeros: %q", id)
-			}
-			if !printable(k, 16, 256) {
-				return "a key is 16..256 printable characters"
-			}
-		}
+	if why := c.checkEncryption(s); why != "" {
+		return why
 	}
 	switch c.Kind {
 	case "s3":
-		if c.SoftDeleteSeconds < 0 || c.SoftDeleteSeconds > 366*24*3600 {
-			return "soft_delete_seconds is 0 (removed at once) or up to a year"
-		}
-		if c.Dedup != "" && c.Dedup != "tenant" && c.Dedup != "store" {
-			return "dedup is \"\" (off, the default), \"tenant\" or \"store\""
-		}
-		if !(strings.HasPrefix(c.Endpoint, "http://") || strings.HasPrefix(c.Endpoint, "https://")) || strings.Count(strings.TrimPrefix(strings.TrimPrefix(c.Endpoint, "http://"), "https://"), "/") > 0 {
-			return "endpoint is scheme://host[:port], http or https, with no path"
-		}
-		if c.Region == "" || len(c.Region) > 64 {
-			return "region is 1..64 characters"
-		}
-		if len(c.Bucket) < 3 || len(c.Bucket) > 63 {
-			return "bucket is 3..63 lowercase letters, digits, - and ."
-		}
-		if !printable(c.KeyID, 1, 128) {
-			return "access_key_id is 1..128 printable characters"
-		}
-		if !printable(s.S3Secret, 1, 256) {
-			return "secret_access_key is 1..256 printable characters"
-		}
-		if c.SpaceURL != "" && !(strings.HasPrefix(c.SpaceURL, "http://") || strings.HasPrefix(c.SpaceURL, "https://")) {
-			return "space_url is an http(s) address that says how much room the store has (Garage: http://host:3903/metrics), or empty"
-		}
-		return ""
+		return c.checkS3(s)
 	case "mirror":
-		if len(c.Nodes) < 1 || len(c.Nodes) > 8 {
-			return "nodes is 1..8 nodes"
-		}
-		for i, n := range c.Nodes {
-			if _, err := fs.Find(n.Backend); n.Backend == "" || err != nil {
-				return fmt.Sprintf("node %d: no such backend %q (built in: %s)", i, n.Backend, strings.Join(Backends(), ", "))
-			}
-		}
-		if len(s.Nodes) != 0 && len(s.Nodes) != len(c.Nodes) {
-			return "secrets must have one entry for every node"
-		}
-		if c.SoftDeleteSeconds < 0 || c.SoftDeleteSeconds > 366*24*3600 {
-			return "soft_delete_seconds is 0 (removed at once) or up to a year"
-		}
-		if c.Dedup != "" && c.Dedup != "tenant" && c.Dedup != "store" {
-			return "dedup is \"\" (off, the default), \"tenant\" or \"store\""
-		}
-		if c.MinAcks < 0 || c.MinAcks > len(c.Nodes) {
-			return fmt.Sprintf("min_acks is 0 (every node, the default) or 1..%d", len(c.Nodes))
-		}
-		return ""
+		return c.checkMirror(s)
 	}
 	return "kind is mirror (rclone nodes) or s3 (a bucket)"
+}
+
+func (c Config) checkEncryption(s Secrets) string {
+	if c.Encrypt == nil && len(s.EncKeys) == 0 {
+		return ""
+	}
+	if c.Encrypt != nil && (c.Encrypt.KeyID == 0 || s.EncKeys[strconv.FormatUint(uint64(c.Encrypt.KeyID), 10)] == "") {
+		return "encryption.key_id is the id of a key in encryption.keys (ids are numbers from 1)"
+	}
+	for id, k := range s.EncKeys {
+		// the id is written in one way only: "1" and "01" are the same number, and a map of keys that holds both would have the program pick one of two key texts for the id that ciphertext names
+		if n, err := strconv.ParseUint(id, 10, 32); err != nil || n == 0 || strconv.FormatUint(n, 10) != id {
+			return fmt.Sprintf("a key id is a number from 1, written in decimal with no sign and no leading zeros: %q", id)
+		}
+		if !printable(k, 16, 256) {
+			return "a key is 16..256 printable characters"
+		}
+	}
+	return ""
+}
+
+// checkSoftDeleteAndDedup is what a bucket and a mirror have in common.
+func (c Config) checkSoftDeleteAndDedup() string {
+	if c.SoftDeleteSeconds < 0 || c.SoftDeleteSeconds > 366*24*3600 {
+		return "soft_delete_seconds is 0 (removed at once) or up to a year"
+	}
+	if c.Dedup != "" && c.Dedup != "tenant" && c.Dedup != "store" {
+		return "dedup is \"\" (off, the default), \"tenant\" or \"store\""
+	}
+	return ""
+}
+
+func (c Config) checkS3(s Secrets) string {
+	if why := c.checkSoftDeleteAndDedup(); why != "" {
+		return why
+	}
+	if (!strings.HasPrefix(c.Endpoint, "http://") && !strings.HasPrefix(c.Endpoint, "https://")) || strings.Count(strings.TrimPrefix(strings.TrimPrefix(c.Endpoint, "http://"), "https://"), "/") > 0 {
+		return "endpoint is scheme://host[:port], http or https, with no path"
+	}
+	if c.Region == "" || len(c.Region) > 64 {
+		return "region is 1..64 characters"
+	}
+	if len(c.Bucket) < 3 || len(c.Bucket) > 63 {
+		return "bucket is 3..63 lowercase letters, digits, - and ."
+	}
+	if !printable(c.KeyID, 1, 128) {
+		return "access_key_id is 1..128 printable characters"
+	}
+	if !printable(s.S3Secret, 1, 256) {
+		return "secret_access_key is 1..256 printable characters"
+	}
+	if c.SpaceURL != "" && !strings.HasPrefix(c.SpaceURL, "http://") && !strings.HasPrefix(c.SpaceURL, "https://") {
+		return "space_url is an http(s) address that says how much room the store has (Garage: http://host:3903/metrics), or empty"
+	}
+	return ""
+}
+
+func (c Config) checkMirror(s Secrets) string {
+	if len(c.Nodes) < 1 || len(c.Nodes) > 8 {
+		return "nodes is 1..8 nodes"
+	}
+	for i, n := range c.Nodes {
+		if _, err := fs.Find(n.Backend); n.Backend == "" || err != nil {
+			return fmt.Sprintf("node %d: no such backend %q (built in: %s)", i, n.Backend, strings.Join(Backends(), ", "))
+		}
+	}
+	if len(s.Nodes) != 0 && len(s.Nodes) != len(c.Nodes) {
+		return "secrets must have one entry for every node"
+	}
+	if why := c.checkSoftDeleteAndDedup(); why != "" {
+		return why
+	}
+	if c.MinAcks < 0 || c.MinAcks > len(c.Nodes) {
+		return fmt.Sprintf("min_acks is 0 (every node, the default) or 1..%d", len(c.Nodes))
+	}
+	return ""
 }
 
 // Backends lists the rclone backends this program was built with.

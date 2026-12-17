@@ -126,7 +126,7 @@ func (c *Client) once(ctx context.Context, url string, body []byte) (res []json.
 	if err != nil {
 		return nil, false, err // a *url.Error; notRun looks into it for a failed dial
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return nil, false, &Error{err.Error()}

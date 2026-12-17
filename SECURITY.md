@@ -44,4 +44,4 @@ Published 2026-12-09. No CVE number has been requested.
 - [docs/security-requirements.md](docs/security-requirements.md) (what a user can and cannot expect), [docs/threat-model.md](docs/threat-model.md), [docs/assurance-case.md](docs/assurance-case.md),
   [docs/architecture.md](docs/architecture.md).
 - Tests are the specification: `go test -race ./...`; the fuzz targets run with `go test -fuzz`; the crash tests kill the program with SIGKILL (`cmd/blobgate/process_test.go`).
-- Scanners that the project runs: `govulncheck`, `staticcheck`, `gosec`, Trivy on the image, GitHub secret scanning with push protection, Dependabot, dependency review, OpenSSF Scorecard.
+- Scanners that the project runs: `govulncheck`, `staticcheck`, `gosec`, `golangci-lint`, Trivy on the image, GitHub secret scanning with push protection, Dependabot, dependency review, OpenSSF Scorecard.

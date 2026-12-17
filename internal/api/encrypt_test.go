@@ -34,7 +34,7 @@ func (r *rig) mirrorSealed(minAcks int, cur int, keys map[string]string) {
 
 func anyFileHolds(dir string, needle []byte) bool {
 	for _, f := range files(dir) {
-		if data, err := os.ReadFile(filepath.Join(dir, f)); err == nil && bytes.Contains(data, needle) {
+		if data, err := os.ReadFile(filepath.Join(dir, f)); err == nil && bytes.Contains(data, needle) { //nolint:gosec // test: the path is made by the test
 			return true
 		}
 	}
@@ -121,7 +121,7 @@ func TestSealingSwitchedOnAndKeyRotation(t *testing.T) {
 	idOf := func(name string) byte {
 		for _, f := range files(r.nodes[0]) {
 			if strings.Contains(f, name+"~") {
-				data, _ := os.ReadFile(filepath.Join(r.nodes[0], f))
+				data, _ := os.ReadFile(filepath.Join(r.nodes[0], f)) //nolint:gosec // test: the path is made by the test
 				return data[4]
 			}
 		}
@@ -158,7 +158,7 @@ func TestRepairOfSealedBlocks(t *testing.T) {
 	}
 	r.writable(1)
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	for i := 0; i < 3 && r.count("storage_repair") > 0; i++ {
 		time.Sleep(1100 * time.Millisecond)
 		w.Pass(context.Background())
@@ -175,7 +175,7 @@ func TestRepairOfSealedBlocks(t *testing.T) {
 	}
 	// a node that lost its disk: found by the check by the length of the sealed block (with the nine bytes more than the plain one), repaired, and read from alone
 	_ = os.RemoveAll(r.nodes[1])
-	_ = os.Mkdir(r.nodes[1], 0o755)
+	_ = os.Mkdir(r.nodes[1], 0o750)
 	if made := w.CheckPass(context.Background()); made != 1 {
 		t.Fatalf("the check made %d tasks", made)
 	}
@@ -187,7 +187,7 @@ func TestRepairOfSealedBlocks(t *testing.T) {
 		t.Fatalf("after the repair the check still finds %d blocks wrong (the length of a sealed block is mistaken)", made)
 	}
 	deep := r.worker("w1", func(c *maint.Config) { c.Deep = true })
-	deep.Lease(context.Background(), "repair")
+	_, _ = deep.Lease(context.Background(), "repair")
 	if made := deep.CheckPass(context.Background()); made != 0 {
 		t.Fatalf("the deep check finds %d blocks wrong", made)
 	}

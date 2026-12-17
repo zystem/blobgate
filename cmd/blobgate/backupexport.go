@@ -165,7 +165,7 @@ func backupNodesSeal(args []string) int {
 			fmt.Fprintln(os.Stderr, "backup-nodes:", err)
 			return 2
 		}
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 		in = f
 	}
 	list, err := io.ReadAll(io.LimitReader(in, 1<<20))

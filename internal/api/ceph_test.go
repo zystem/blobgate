@@ -46,8 +46,8 @@ func (g *cephRelay) hold(v bool) {
 }
 
 func (g *cephRelay) copy(dst, src net.Conn) {
-	defer dst.Close()
-	defer src.Close()
+	defer func() { _ = dst.Close() }()
+	defer func() { _ = src.Close() }()
 	b := make([]byte, 64<<10)
 	for {
 		n, err := src.Read(b)
@@ -91,9 +91,9 @@ func externalCeph(t *testing.T) (*minio, *cephRelay) {
 				return
 			}
 			go func() {
-				out, err := net.DialTimeout("tcp", addr, 10*time.Second)
+				out, err := net.DialTimeout("tcp", addr, 10*time.Second) //nolint:gosec // test: the address is the test's own server
 				if err != nil {
-					in.Close()
+					_ = in.Close()
 					return
 				}
 				go g.copy(out, in)
@@ -101,7 +101,7 @@ func externalCeph(t *testing.T) (*minio, *cephRelay) {
 			}()
 		}
 	}()
-	t.Cleanup(func() { l.Close() })
+	t.Cleanup(func() { _ = l.Close() })
 	m.client = cephClient(m)
 	if _, err := m.client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String(m.bucket)}); err != nil {
 		t.Fatalf("ceph did not take a bucket: %v", err)
@@ -150,11 +150,11 @@ func startCeph(t *testing.T) (*minio, func(silent bool) error) {
 	if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", cephPort)); err != nil {
 		t.Fatalf("the port %d is in use: %v", cephPort, err)
 	} else {
-		l.Close()
+		_ = l.Close()
 	}
 	m := &minio{port: cephPort, user: "cephaccess01", pass: "cephsecret0123456789abcdef", bucket: "blobgate-test"}
 	_ = exec.Command("docker", "rm", "-f", "blobgate-test-ceph").Run()
-	out, err := exec.Command("docker", "run", "-d", "--name", "blobgate-test-ceph", "--net=host",
+	out, err := exec.Command("docker", "run", "-d", "--name", "blobgate-test-ceph", "--net=host", //nolint:gosec // test: the program and its arguments are fixed by the test
 		"-e", "CEPH_ARGS=--mon-data-avail-crit=1 --mon-data-avail-warn=2", "-e", "MON_IP=127.0.0.1", "-e", "CEPH_PUBLIC_NETWORK=127.0.0.0/8",
 		"-e", "CEPH_DEMO_UID=demo", "-e", "CEPH_DEMO_ACCESS_KEY="+m.user, "-e", "CEPH_DEMO_SECRET_KEY="+m.pass,
 		"-e", fmt.Sprintf("RGW_FRONTEND_PORT=%d", cephPort), "-e", "DEMO_DAEMONS=osd,rgw", cephImage).CombinedOutput()
@@ -272,7 +272,7 @@ func TestRealCephSilentAsMirrorNode(t *testing.T) {
 	paused = false
 	time.Sleep(store.ReopenAfter())
 	w := r.worker("w8", func(cf *maint.Config) { cf.RetryBase = time.Second })
-	w.Lease(ctx, "repair")
+	_, _ = w.Lease(ctx, "repair")
 	for i := 0; i < 30 && r.dbCount("storage_repair") > 0; i++ {
 		w.Pass(ctx)
 		time.Sleep(2 * time.Second)
@@ -283,7 +283,7 @@ func TestRealCephSilentAsMirrorNode(t *testing.T) {
 	if len(m.objects()) == 0 {
 		t.Fatal("the repair put nothing on Ceph")
 	}
-	if out, err := exec.Command("docker", "stop", "-t", "1", dav.name).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "stop", "-t", "1", dav.name).CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		t.Fatalf("stop the other node: %v %s", err, out)
 	}
 	if !bytes.Equal(readBack(t, c, "mix", "big"), body) || len(readBack(t, c, "mix", "small")) != 1<<20 {

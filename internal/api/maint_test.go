@@ -107,11 +107,11 @@ func TestCheckFindsALostDiskAndDamage(t *testing.T) {
 			t.Fatal("put", k)
 		}
 	}
-	if err := os.RemoveAll(r.nodes[1]); err != nil || os.Mkdir(r.nodes[1], 0o755) != nil {
+	if err := os.RemoveAll(r.nodes[1]); err != nil || os.Mkdir(r.nodes[1], 0o750) != nil {
 		t.Fatal("lose the disk")
 	}
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	if made := w.CheckPass(context.Background()); made != 3 {
 		t.Fatalf("the check made %d tasks, want 3", made)
 	}
@@ -122,20 +122,20 @@ func TestCheckFindsALostDiskAndDamage(t *testing.T) {
 	// damage with the size kept: the ordinary check does not see it, the deep one does
 	f := files(r.nodes[0])[0]
 	info, _ := os.Stat(filepath.Join(r.nodes[0], f))
-	_ = os.WriteFile(filepath.Join(r.nodes[0], f), []byte(strings.Repeat("d", int(info.Size()))), 0o644)
+	_ = os.WriteFile(filepath.Join(r.nodes[0], f), []byte(strings.Repeat("d", int(info.Size()))), 0o600)
 	for i := 0; i < 2; i++ { // a slice covers the whole inventory (three objects); the second round starts again from the first
 		if w.CheckPass(context.Background()) != 0 {
 			t.Fatal("the size-only check saw damage it cannot see")
 		}
 	}
 	deep := r.worker("w1", func(c *maint.Config) { c.Deep = true })
-	deep.Lease(context.Background(), "repair")
+	_, _ = deep.Lease(context.Background(), "repair")
 	made := deep.CheckPass(context.Background())
 	if made != 1 {
 		t.Fatalf("the deep check made %d tasks, want 1", made)
 	}
 	deep.Pass(context.Background())
-	if data, _ := os.ReadFile(filepath.Join(r.nodes[0], f)); strings.Contains(string(data[:1]), "d") {
+	if data, _ := os.ReadFile(filepath.Join(r.nodes[0], f)); strings.Contains(string(data[:1]), "d") { //nolint:gosec // test: the path is made by the test
 		t.Fatal("the damaged block was not repaired")
 	}
 }
@@ -149,7 +149,7 @@ func TestRepairDropsWhatIsGone(t *testing.T) {
 	r.core("DELETE", "/v1/stores/main/objects/g/one", "", nil, nil)
 	r.writable(1)
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	for i := 0; i < 2 && r.count("storage_repair") > 0; i++ {
 		time.Sleep(1100 * time.Millisecond)
 		w.Pass(context.Background())
@@ -171,7 +171,7 @@ func TestRepairPurgesOldGeneration(t *testing.T) {
 	}
 	r.writable(1)
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	w.Pass(context.Background())
 	for _, d := range r.nodes {
 		if f := files(d); len(f) != 1 {
@@ -190,10 +190,10 @@ func TestRepairBackoff(t *testing.T) {
 	r.readOnly(1)
 	r.put("b/x", pattern(400))
 	f := files(r.nodes[0])[0]
-	_ = os.WriteFile(filepath.Join(r.nodes[0], f), []byte("garbage"), 0o644)
+	_ = os.WriteFile(filepath.Join(r.nodes[0], f), []byte("garbage"), 0o600)
 	r.writable(1)
 	w := r.worker("w1", func(c *maint.Config) { c.RetryBase = 100 * time.Second })
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	if _, failed := w.RepairPass(context.Background()); failed != 1 {
 		t.Fatalf("failed %d", failed)
 	}
@@ -227,7 +227,7 @@ func TestSweepsOrphanedUploads(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	w.Pass(context.Background())
 	for _, d := range r.nodes {
 		f := files(d)
@@ -277,8 +277,8 @@ func TestReconcileFindsStrays(t *testing.T) {
 	old := time.Now().Add(-72 * time.Hour)
 	plant := func(node int, rel string, mtime time.Time) {
 		p := filepath.Join(r.nodes[node], rel)
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, []byte("stray"), 0o644)
+		_ = os.MkdirAll(filepath.Dir(p), 0o750)
+		_ = os.WriteFile(p, []byte("stray"), 0o600)
 		_ = os.Chtimes(p, mtime, mtime)
 	}
 	plant(0, "001/ghost/x~0123456789abcdef/0", old)        // an old stray
@@ -305,7 +305,7 @@ func TestReconcileFindsStrays(t *testing.T) {
 		t.Fatalf("apply queued %v, want 1 (the old one; the new one is left)", rep["queued"])
 	}
 	w := r.worker("w", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	w.Pass(context.Background())
 	if _, err := os.Stat(filepath.Join(r.nodes[0], "001/ghost/x~0123456789abcdef/0")); err == nil {
 		t.Fatal("the old stray was not removed")

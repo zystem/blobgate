@@ -31,11 +31,11 @@ func TestMigrateWhenAnAlterIsAppliedTwice(t *testing.T) {
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
 		send := func() (int, []byte) {
-			out, err := http.Post(base+req.URL.RequestURI(), "application/json", bytes.NewReader(body))
+			out, err := http.Post(base+req.URL.RequestURI(), "application/json", bytes.NewReader(body)) //nolint:gosec // test: the address is the test's own server
 			if err != nil {
 				return http.StatusBadGateway, []byte(err.Error())
 			}
-			defer out.Body.Close()
+			defer func() { _ = out.Body.Close() }()
 			data, _ := io.ReadAll(out.Body)
 			return out.StatusCode, data
 		}

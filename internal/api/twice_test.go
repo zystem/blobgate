@@ -21,12 +21,12 @@ func twiceDB(t *testing.T, r *rig) {
 	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
 		send := func() (*http.Response, []byte) {
-			out, err := http.Post(base+req.URL.RequestURI(), "application/json", bytes.NewReader(body))
+			out, err := http.Post(base+req.URL.RequestURI(), "application/json", bytes.NewReader(body)) //nolint:gosec // test: the address is the test's own server
 			if err != nil {
 				t.Errorf("relay: %v", err)
 				return nil, nil
 			}
-			defer out.Body.Close()
+			defer func() { _ = out.Body.Close() }()
 			data, _ := io.ReadAll(out.Body)
 			return out, data
 		}

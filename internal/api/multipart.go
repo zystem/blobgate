@@ -25,7 +25,7 @@ func validUpload(id string) bool {
 	}
 	for i := 0; i < len(id); i++ {
 		c := id[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}
@@ -181,47 +181,52 @@ func (s *Server) listParts(w http.ResponseWriter, r *http.Request, m *store.Mirr
 	writeJSON(w, 200, map[string]any{"parts": items})
 }
 
-func (s *Server) complete(w http.ResponseWriter, r *http.Request, m *store.Mirror, full, upload string) {
-	ctx := r.Context()
-	if !validUpload(upload) {
-		problem(w, 400, "invalid_request", "no such upload")
-		return
-	}
-	cond, ok := s.precondition(ctx, w, r, m, full) // If-None-Match: * of a completion is create-only here too, decided in the transaction of the commit
-	if !ok {
-		return
-	}
+// givenPart is a part that the caller names when it completes an upload.
+type givenPart struct {
+	n    int
+	etag string
+}
+
+// readCompleteParts reads the body of a native complete, {"parts": [[1, "etag"], ...]}; false when it answered with an error.
+func readCompleteParts(w http.ResponseWriter, r *http.Request) ([]givenPart, bool) {
 	data, err := io.ReadAll(io.LimitReader(r.Body, smallBody+1))
 	if err != nil || len(data) > smallBody {
 		problem(w, 400, "invalid_request", "the body is a list of parts, at most 1 MiB")
-		return
+		return nil, false
 	}
 	var body struct {
 		Parts [][]json.RawMessage `json:"parts"`
 	}
 	if json.Unmarshal(data, &body) != nil {
 		problem(w, 400, "invalid_request", "the body is not JSON")
-		return
+		return nil, false
 	}
 	if len(body.Parts) == 0 || len(body.Parts) > maxParts {
 		problem(w, 400, "invalid_request", `the body is {"parts": [[1, "etag"], ...]}`)
-		return
+		return nil, false
 	}
-	given := make([]struct {
-		n    int
-		etag string
-	}, len(body.Parts))
+	given := make([]givenPart, len(body.Parts))
 	for i, p := range body.Parts {
 		if len(p) != 2 || json.Unmarshal(p[0], &given[i].n) != nil || json.Unmarshal(p[1], &given[i].etag) != nil {
 			problem(w, 400, "invalid_request", `a part is [number, "etag"]`)
-			return
+			return nil, false
 		}
 	}
-	stored, err := s.partsOf(ctx, m.Name, full, upload)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
+	return given, true
+}
+
+// joinedParts is what the parts of an upload make when they are put together.
+type joinedParts struct {
+	blocks, plain []string
+	enc           uint32
+	total         int64
+	blockSize     int64
+	partsMD5      []byte // nil: a part has no MD5, the ETag stays the old kind
+}
+
+// joinParts checks the parts that the caller names against the parts stored (all there, in order, the right ETag, of one length and one way of sealing) and puts them together; false when it
+// answered with an error.
+func joinParts(w http.ResponseWriter, given []givenPart, stored []partRow) (joinedParts, bool) {
 	byN := map[int]partRow{}
 	for _, p := range stored {
 		byN[p.part] = p
@@ -234,29 +239,29 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, m *store.Mirro
 	for i, g := range given {
 		if g.n != i+1 {
 			problem(w, 400, "invalid_request", fmt.Sprintf("the parts are 1..%d with no gap or repeat", len(given)))
-			return
+			return joinedParts{}, false
 		}
 		p, ok := byN[g.n]
 		if !ok {
 			problem(w, 400, "invalid_request", fmt.Sprintf("part %d was not uploaded", g.n))
-			return
+			return joinedParts{}, false
 		}
 		if g.etag != etag(p.sha, p.size) {
 			problem(w, 400, "invalid_request", fmt.Sprintf("the etag of part %d is not the one the module made", g.n))
-			return
+			return joinedParts{}, false
 		}
 		if i == 0 {
 			blockSize = p.size
 		}
 		if (i < len(given)-1 && p.size != blockSize) || p.size > blockSize {
 			problem(w, 400, "invalid_request", "every part but the last is as long as the first, and the last is not longer")
-			return
+			return joinedParts{}, false
 		}
 		if i == 0 {
 			enc = p.enc
 		} else if p.enc != enc {
 			problem(w, 400, "invalid_request", "the parts of the upload are not all sealed the same way (the settings of the store changed in the middle of it): upload it again")
-			return
+			return joinedParts{}, false
 		}
 		blocks[i], plain[i] = p.stored, p.sha
 		total += p.size
@@ -266,6 +271,33 @@ func (s *Server) complete(w http.ResponseWriter, r *http.Request, m *store.Mirro
 			partsMD5 = nil // a part with no MD5 (written before the module kept it): the ETag stays the old kind
 		}
 	}
+	return joinedParts{blocks: blocks, plain: plain, enc: enc, total: total, blockSize: blockSize, partsMD5: partsMD5}, true
+}
+
+func (s *Server) complete(w http.ResponseWriter, r *http.Request, m *store.Mirror, full, upload string) {
+	ctx := r.Context()
+	if !validUpload(upload) {
+		problem(w, 400, "invalid_request", "no such upload")
+		return
+	}
+	cond, ok := s.precondition(ctx, w, r, m, full) // If-None-Match: * of a completion is create-only here too, decided in the transaction of the commit
+	if !ok {
+		return
+	}
+	given, ok := readCompleteParts(w, r)
+	if !ok {
+		return
+	}
+	stored, err := s.partsOf(ctx, m.Name, full, upload)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	j, ok := joinParts(w, given, stored)
+	if !ok {
+		return
+	}
+	blocks, plain, enc, total, blockSize, partsMD5 := j.blocks, j.plain, j.enc, j.total, j.blockSize, j.partsMD5
 	if e := s.checkQuota(ctx, m, held{key: full, upload: upload}, total); e != nil {
 		e.write(w)
 		return

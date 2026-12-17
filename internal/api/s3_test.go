@@ -3,7 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto/md5"
+	"crypto/md5" //nolint:gosec // test: MD5 is the ETag of S3, not a security use
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -108,6 +108,10 @@ func TestS3ObjectsAndLists(t *testing.T) {
 	if _, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("main"), Key: aws.String("nope")}); err == nil || !strings.Contains(err.Error(), "NoSuchKey") {
 		t.Fatalf("get of a missing key: %v", err)
 	}
+	s3Lists(t, r, c, ctx)
+}
+
+func s3Lists(t *testing.T, r *rig, c *s3.Client, ctx context.Context) {
 	// the list: all, with a prefix, with folders, and by pages
 	for _, k := range []string{"a/1", "a/2", "a/b/3", "c"} {
 		if _, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String("main"), Key: aws.String("l/" + k), Body: strings.NewReader("x")}); err != nil {
@@ -305,7 +309,7 @@ func httpGet(u string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 {
 		return string(b), fmt.Errorf("status %d", resp.StatusCode)
@@ -323,7 +327,7 @@ func TestS3ETagIsMD5(t *testing.T) {
 	ctx := context.Background()
 	for _, size := range []int{5, 9<<20 + 3} {
 		body := pattern(size)
-		sum := md5.Sum(body)
+		sum := md5.Sum(body) //nolint:gosec // test: MD5 is the ETag of S3, not a security use
 		want := `"` + hex.EncodeToString(sum[:]) + `"`
 		out, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String("main"), Key: aws.String(fmt.Sprintf("m/%d", size)), Body: bytes.NewReader(body)})
 		if err != nil || aws.ToString(out.ETag) != want {
@@ -355,7 +359,7 @@ func TestS3ETagIsMD5(t *testing.T) {
 		}
 	}
 	// a Content-MD5 that is wrong
-	bad := md5.Sum([]byte("something else"))
+	bad := md5.Sum([]byte("something else")) //nolint:gosec // test: MD5 is the ETag of S3, not a security use
 	if _, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String("main"), Key: aws.String("m/bad"), Body: strings.NewReader("abc"), ContentMD5: aws.String(base64.StdEncoding.EncodeToString(bad[:]))}); err == nil || !strings.Contains(err.Error(), "BadDigest") {
 		t.Fatalf("a wrong Content-MD5: %v", err)
 	}
@@ -458,6 +462,16 @@ func TestS3CopyObject(t *testing.T) {
 	if _, g = read("main", "copy/c"); aws.ToString(g.ContentType) != "text/x-two" || g.Metadata["owner"] != "you" {
 		t.Fatalf("the metadata was not replaced: %s %v", aws.ToString(g.ContentType), g.Metadata)
 	}
+	s3CopyOnto(t, r, c, ctx, read, body)
+	s3CopyBetween(t, r, c, ctx, read, body, sets)
+}
+
+func s3CopyOnto(t *testing.T, r *rig, c *s3.Client, ctx context.Context, read func(bucket, key string) ([]byte, *s3.GetObjectOutput), body []byte) {
+	var (
+		d   []byte
+		g   *s3.GetObjectOutput
+		err error
+	)
 	// onto itself: refused, unless it replaces the metadata
 	_, err = c.CopyObject(ctx, &s3.CopyObjectInput{Bucket: aws.String("main"), Key: aws.String("copy/b"), CopySource: aws.String("main/copy/b")})
 	if err == nil || !strings.Contains(err.Error(), "InvalidRequest") {
@@ -480,6 +494,13 @@ func TestS3CopyObject(t *testing.T) {
 		t.Fatal("the copy does not outlive the source")
 	}
 
+}
+
+func s3CopyBetween(t *testing.T, r *rig, c *s3.Client, ctx context.Context, read func(bucket, key string) ([]byte, *s3.GetObjectOutput), body []byte, sets int64) {
+	var (
+		d []byte
+		g *s3.GetObjectOutput
+	)
 	// between stores: the bytes, and back (the sets of the first store give a reference to the bytes written again)
 	if _, err := c.CopyObject(ctx, &s3.CopyObjectInput{Bucket: aws.String("plain"), Key: aws.String("p/one"), CopySource: aws.String("main/copy/c")}); err != nil {
 		t.Fatalf("copy to another store: %v", err)
@@ -692,6 +713,11 @@ func TestS3ListMultipartUploads(t *testing.T) {
 	if len(o.Uploads) != 2 || len(o.CommonPrefixes) != 1 || aws.ToString(o.CommonPrefixes[0].Prefix) != "dir/sub/" {
 		t.Fatalf("prefix and delimiter: %+v %+v", o.Uploads, o.CommonPrefixes)
 	}
+	s3UploadPages(t, c, ctx, begin, list, b1, z)
+}
+
+func s3UploadPages(t *testing.T, c *s3.Client, ctx context.Context, begin func(*s3.Client, string) string, list func(*s3.ListMultipartUploadsInput) *s3.ListMultipartUploadsOutput, b1, z string) {
+	var o *s3.ListMultipartUploadsOutput
 	// pages of one, by the markers
 	var seen []string
 	in := &s3.ListMultipartUploadsInput{MaxUploads: aws.Int32(1)}
@@ -759,10 +785,10 @@ func TestS3MultipartETagIsTheOneOfS3(t *testing.T) {
 			parts := [][]byte{body[:8<<20], body[8<<20 : 16<<20], body[16<<20:]}
 			var raw []byte
 			for _, p := range parts {
-				s := md5.Sum(p)
+				s := md5.Sum(p) //nolint:gosec // test: MD5 is the ETag of S3, not a security use
 				raw = append(raw, s[:]...)
 			}
-			sum := md5.Sum(raw)
+			sum := md5.Sum(raw) //nolint:gosec // test: MD5 is the ETag of S3, not a security use
 			want := fmt.Sprintf(`"%s-3"`, hex.EncodeToString(sum[:]))
 			upload := func(key string, forgetMD5 bool) string {
 				cu, err := c.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: aws.String("main"), Key: aws.String(key)})
@@ -799,7 +825,7 @@ func TestS3MultipartETagIsTheOneOfS3(t *testing.T) {
 			if err != nil || aws.ToString(g.ETag) != want {
 				t.Fatalf("get: %v %s", err, aws.ToString(g.ETag))
 			}
-			g.Body.Close()
+			_ = g.Body.Close()
 			// a copy by the set keeps it; the listing says the same
 			if mode != "" {
 				if _, err := c.CopyObject(ctx, &s3.CopyObjectInput{Bucket: aws.String("main"), Key: aws.String("multi-copy"), CopySource: aws.String("main/multi")}); err != nil {
@@ -817,12 +843,12 @@ func TestS3MultipartETagIsTheOneOfS3(t *testing.T) {
 			}
 			// the same bytes in one call: the MD5 of the bytes, and the listing and the read agree
 			pr, err := c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String("main"), Key: aws.String("one-call"), Body: bytes.NewReader(body)})
-			whole := md5.Sum(body)
+			whole := md5.Sum(body) //nolint:gosec // test: MD5 is the ETag of S3, not a security use
 			if err != nil || aws.ToString(pr.ETag) != `"`+hex.EncodeToString(whole[:])+`"` {
 				t.Fatalf("one call: %v %s", err, aws.ToString(pr.ETag))
 			}
 			g2, _ := c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("main"), Key: aws.String("one-call")})
-			g2.Body.Close()
+			_ = g2.Body.Close()
 			if aws.ToString(g2.ETag) != aws.ToString(pr.ETag) {
 				t.Fatalf("one call read: %s", aws.ToString(g2.ETag))
 			}

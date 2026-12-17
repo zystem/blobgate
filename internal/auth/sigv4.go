@@ -78,7 +78,7 @@ func validHex64(s string) bool {
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
 			return false
 		}
 	}
@@ -143,16 +143,22 @@ func headerValue(r *http.Request, name string) string {
 	return strings.Join(vals, ",")
 }
 
-// VerifySigV4 checks the signature of a call. secretOf gives the secret key for an access key (false: there is no such tenant).
-func VerifySigV4(r *http.Request, secretOf func(accessKey string) (string, bool), now time.Time) (*S3Call, error) {
-	q := r.URL.Query()
+// sigV4 is what the request says of its signature: in the Authorization header or in the query of a presigned URL.
+type sigV4 struct {
+	cp                     []string // the credential: access key, date, region, "s3", "aws4_request"
+	signedList, sig, stamp string
+	presigned              bool
+}
+
+// readSigV4 reads the credential, the signed headers, the signature and the time, and checks their shape and the time (a call is within maxSkew of now, a presigned URL until its expiry).
+func readSigV4(r *http.Request, q url.Values, now time.Time) (sigV4, error) {
 	var cred, signedList, sig, stamp string
 	presigned := false
 	var expires time.Duration
 	if h := r.Header.Get("Authorization"); h != "" {
 		rest, ok := strings.CutPrefix(h, "AWS4-HMAC-SHA256")
 		if !ok {
-			return nil, ErrBadRequest
+			return sigV4{}, ErrBadRequest
 		}
 		for _, f := range strings.Split(rest, ",") {
 			k, v, _ := strings.Cut(strings.TrimSpace(f), "=")
@@ -168,36 +174,47 @@ func VerifySigV4(r *http.Request, secretOf func(accessKey string) (string, bool)
 		stamp = r.Header.Get("X-Amz-Date")
 	} else if q.Get("X-Amz-Algorithm") != "" {
 		if q.Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" {
-			return nil, ErrBadRequest
+			return sigV4{}, ErrBadRequest
 		}
 		presigned = true
 		cred, signedList, sig, stamp = q.Get("X-Amz-Credential"), q.Get("X-Amz-SignedHeaders"), q.Get("X-Amz-Signature"), q.Get("X-Amz-Date")
 		secs, err := strconv.ParseInt(q.Get("X-Amz-Expires"), 10, 64)
 		if err != nil || secs < 1 {
-			return nil, ErrBadRequest
+			return sigV4{}, ErrBadRequest
 		}
 		expires = time.Duration(secs) * time.Second
 		if expires > maxPresign {
-			return nil, ErrBadRequest
+			return sigV4{}, ErrBadRequest
 		}
 	} else {
-		return nil, ErrNoAuth
+		return sigV4{}, ErrNoAuth
 	}
 	cp := strings.Split(cred, "/")
 	if len(cp) != 5 || cp[3] != "s3" || cp[4] != "aws4_request" || cp[0] == "" || signedList == "" || sig == "" {
-		return nil, ErrBadRequest
+		return sigV4{}, ErrBadRequest
 	}
 	t, err := time.Parse("20060102T150405Z", stamp)
 	if err != nil || stamp[:8] != cp[1] {
-		return nil, ErrBadRequest
+		return sigV4{}, ErrBadRequest
 	}
 	if presigned {
 		if t.After(now.Add(maxSkew)) || now.After(t.Add(expires)) {
-			return nil, ErrExpired
+			return sigV4{}, ErrExpired
 		}
 	} else if d := now.Sub(t); d > maxSkew || -d > maxSkew {
-		return nil, ErrExpired
+		return sigV4{}, ErrExpired
 	}
+	return sigV4{cp: cp, signedList: signedList, sig: sig, stamp: stamp, presigned: presigned}, nil
+}
+
+// VerifySigV4 checks the signature of a call. secretOf gives the secret key for an access key (false: there is no such tenant).
+func VerifySigV4(r *http.Request, secretOf func(accessKey string) (string, bool), now time.Time) (*S3Call, error) {
+	q := r.URL.Query()
+	in, err := readSigV4(r, q, now)
+	if err != nil {
+		return nil, err
+	}
+	cp, signedList, sig, stamp, presigned := in.cp, in.signedList, in.sig, in.stamp, in.presigned
 	// a key that is no tenant is worked through like any other, with a secret that is nobody's, and refused at the end: the time of the answer does not say which tenants there are
 	secret, known := secretOf(cp[0])
 	if !known {

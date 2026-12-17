@@ -173,7 +173,7 @@ func Backup(ctx context.Context, c Config) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, fmt.Errorf("rqlite: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		return Manifest{}, fmt.Errorf("rqlite: HTTP %d on /db/backup", resp.StatusCode)
 	}
@@ -198,7 +198,7 @@ func Backup(ctx context.Context, c Config) (Manifest, error) {
 			sealed := c.seal(ad, man.ID, n, buf[:k])
 			res, err := m.Put(ctx, blockPath(man.ID, n), int64(len(sealed)), bytes.NewReader(sealed))
 			if err != nil {
-				pr.CloseWithError(err)
+				_ = pr.CloseWithError(err)
 				cleanup(ctx, m, man.ID)
 				return Manifest{}, fmt.Errorf("block %d: %w", n, err)
 			}
@@ -271,7 +271,7 @@ func list(ctx context.Context, m *store.Mirror) ([]Manifest, error) {
 				continue
 			}
 			data, _ := io.ReadAll(io.LimitReader(rc, 64<<20))
-			rc.Close()
+			_ = rc.Close()
 			var man Manifest
 			if json.Unmarshal(data, &man) == nil && man.ID == id && man.Version == 1 && len(man.Blocks) > 0 {
 				seen[id] = man
@@ -390,11 +390,11 @@ func (c Config) reader(ctx context.Context, m *store.Mirror, man Manifest) (io.R
 				return
 			}
 		}
-		pw.Close()
+		_ = pw.Close()
 	}()
 	gz, err := gzip.NewReader(pr)
 	if err != nil {
-		pr.CloseWithError(err)
+		_ = pr.CloseWithError(err)
 		return nil, err
 	}
 	return gz, nil
@@ -406,7 +406,7 @@ func IsEmpty(ctx context.Context, url string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var out struct {
 		Results []struct {
 			Values [][]float64 `json:"values"`
@@ -534,7 +534,7 @@ func (c Config) load(ctx context.Context, m *store.Mirror, man Manifest) (Manife
 	if err != nil {
 		return man, fmt.Errorf("rqlite: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != 200 {
 		return man, fmt.Errorf("rqlite refused the load: HTTP %d %s", resp.StatusCode, bytes.TrimSpace(body))

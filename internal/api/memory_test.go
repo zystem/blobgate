@@ -41,7 +41,7 @@ func (r *rig) stalledPut(key string, sent int, unsized bool, started *sync.WaitG
 		pw.CloseWithError(io.ErrClosedPipe)
 	}()
 	if resp, err := http.DefaultClient.Do(req); err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 }
 
@@ -81,12 +81,12 @@ func TestMemoryOfSlowClients(t *testing.T) {
 				if resp.Header.Get("Retry-After") == "" {
 					t.Error("a 503 of busy with no Retry-After")
 				}
-				resp.Body.Close()
+				_ = resp.Body.Close()
 				return
 			}
 			_, _ = io.ReadFull(resp.Body, make([]byte, 1))
 			<-ctx.Done() // goes quiet; the module ends the call by itself, the test only closes it at the end
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}()
 	}
 	time.Sleep(3 * time.Second) // the waiting ones have given up (2 s), the quiet ones are not yet cut (4 s)
@@ -194,7 +194,7 @@ func TestSlowReadersDoNotTakeThePlacesOfWriters(t *testing.T) {
 				_, _ = io.ReadFull(resp.Body, make([]byte, 1))
 				<-ctx.Done()
 			}
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}()
 	}
 	time.Sleep(3 * time.Second) // the readers that found no place have given up
@@ -232,7 +232,7 @@ func TestSlowReadersDoNotTakeThePlacesOfWriters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 503 {
 		t.Errorf("a writer with every place taken: %d, want 503", resp.StatusCode)
 	}

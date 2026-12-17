@@ -55,7 +55,7 @@ func (c *signedCall) do(method, path string, headers map[string]string, signedBo
 	if err != nil {
 		c.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	d, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(d)
 }
@@ -84,7 +84,7 @@ func TestWhatTheSignatureDoesNotCoverIsRefused(t *testing.T) {
 		for _, o := range lo.Contents {
 			keys = append(keys, aws.ToString(o.Key)+":"+aws.ToString(o.ETag))
 		}
-		return strings.Join(keys, ",") + " repair:" + string(rune('0'+r.count("storage_repair"))) + " objects:" + string(rune('0'+r.count("storage_objects")))
+		return strings.Join(keys, ",") + " repair:" + string(rune('0'+r.count("storage_repair"))) + " objects:" + string(rune('0'+r.count("storage_objects"))) //nolint:gosec // test: the value is small and known
 	}
 	before := state()
 

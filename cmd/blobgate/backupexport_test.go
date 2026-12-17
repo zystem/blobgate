@@ -118,8 +118,13 @@ func TestBackupNodesExport(t *testing.T) {
 		t.Fatalf("what the documents hold is not what was set: %+v", docs)
 	}
 
+	exportOnly(t, export, nodes, key)
+	exportThenRestore(t, dir, docs, c, ctx)
+}
+
+func exportOnly(t *testing.T, export func(args ...string) (string, int), nodes, key string) {
 	// -only, with the default names and no namespace
-	out, code = export("-only", "key")
+	out, code := export("-only", "key")
 	if d := parseDocs(t, out); code != 0 || len(d) != 1 || d[0].Metadata.Name != "blobgate-backup-key" || d[0].Metadata.Namespace != "" || d[0].StringData["key"] != key {
 		t.Fatalf("-only key: %d %s", code, out)
 	}
@@ -128,6 +133,9 @@ func TestBackupNodesExport(t *testing.T) {
 		t.Fatalf("-only nodes: %d %s", code, out)
 	}
 
+}
+
+func exportThenRestore(t *testing.T, dir string, docs []exported, c *rq.Client, ctx context.Context) {
 	// a restore from what was exported and nothing else: the values go to files, the program reads them through _FILE
 	t.Setenv("BLOBGATE_BACKUP_NODES_SEALED", "")
 	t.Setenv("BLOBGATE_BACKUP_KEY", "")

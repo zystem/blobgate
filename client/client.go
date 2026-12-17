@@ -94,7 +94,7 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, hdr 
 func (c *Client) obj(store, key string) string { return "/v1/stores/" + store + "/objects/" + key }
 
 func failure(resp *http.Response) error {
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	e := &Error{Status: resp.StatusCode}
 	var j struct{ Error, Detail string }
@@ -141,7 +141,7 @@ func (c *Client) Put(ctx context.Context, store, key string, body io.Reader, siz
 	if resp.StatusCode != 200 {
 		return failure(resp)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return nil
 }
 
@@ -156,7 +156,7 @@ func (c *Client) Link(ctx context.Context, store, key, sha256hex string, size in
 		return false, err
 	}
 	if resp.StatusCode == 200 {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return true, nil
 	}
 	if e, ok := failure(resp).(*Error); ok && e.Status == 404 && e.Kind == "no_such_content" {
@@ -220,7 +220,7 @@ func (c *Client) Stat(ctx context.Context, store, key string) (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		return nil, &Error{Status: resp.StatusCode, Kind: map[bool]string{true: "no_such_object"}[resp.StatusCode == 404], Detail: http.StatusText(resp.StatusCode)}
 	}
@@ -256,7 +256,7 @@ func (c *Client) Delete(ctx context.Context, store, key string) error {
 	if resp.StatusCode != 200 {
 		return failure(resp)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return nil
 }
 
@@ -306,7 +306,7 @@ func (c *Client) List(ctx context.Context, store string, o ListOptions) (*Listin
 	if resp.StatusCode != 200 {
 		return nil, failure(resp)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var l Listing
 	if err := json.NewDecoder(resp.Body).Decode(&l); err != nil {
 		return nil, err

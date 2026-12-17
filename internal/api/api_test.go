@@ -77,18 +77,18 @@ func newRig(t *testing.T, mut func(*Config)) *rig {
 
 func (r *rig) do(method, path string, hdr map[string]string, body []byte) (int, []byte, http.Header) {
 	r.t.Helper()
-	req, _ := http.NewRequest(method, r.ts.URL+path, bytes.NewReader(body))
+	req, _ := http.NewRequest(method, r.ts.URL+path, bytes.NewReader(body)) //nolint:gosec // test: the address is the test's own server
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) //nolint:gosec // test: the address is the test's own server
 	if err != nil {
 		if r.tolerate { // the request was ended by a simulated crash of the process
 			return 0, nil, nil
 		}
 		r.t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, data, resp.Header
 }
@@ -303,7 +303,7 @@ func TestMultipartAndShim(t *testing.T) {
 				t.Fatal(err)
 			}
 			data, _ = io.ReadAll(resp.Body)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			code = resp.StatusCode
 		} else {
 			code, data, _ = r.core("PUT", "/v1/stores/main/objects/acme/big", fmt.Sprintf("upload=%s&part=%d", up.ID, i+1), map[string]string{"X-Content-SHA256": sha(p)}, p)
@@ -340,7 +340,7 @@ func TestMultipartAndShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != 206 || !bytes.Equal(got, whole[:100]) {
 		t.Fatalf("shim read %d", resp.StatusCode)
 	}
@@ -373,13 +373,13 @@ func TestReadChecksBlocks(t *testing.T) {
 	body := pattern(4000)
 	r.put("x/y", body)
 	f := files(r.nodes[0])[0]
-	if err := os.WriteFile(filepath.Join(r.nodes[0], f), []byte("damaged"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(r.nodes[0], f), []byte("damaged"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, data := r.get("x/y", 0, 3999); code != 206 || !bytes.Equal(data, body) {
 		t.Fatalf("the good node was not used: %d", code)
 	}
-	if err := os.WriteFile(filepath.Join(r.nodes[1], f), bytes.Repeat([]byte("z"), 4000), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(r.nodes[1], f), bytes.Repeat([]byte("z"), 4000), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code, data := r.get("x/y", 0, 3999); code == 206 {
@@ -391,10 +391,10 @@ func TestReadChecksBlocks(t *testing.T) {
 func TestMinAcks(t *testing.T) {
 	down := func(r *rig) {
 		// a node that refuses writes (a read-only directory)
-		if err := os.Chmod(r.nodes[1], 0o500); err != nil {
+		if err := os.Chmod(r.nodes[1], 0o500); err != nil { //nolint:gosec // test: a read-only directory is the point of the test
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(r.nodes[1], 0o755) })
+		t.Cleanup(func() { _ = os.Chmod(r.nodes[1], 0o750) }) //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 	}
 	r := newRig(t, nil)
 	r.mirror(1)

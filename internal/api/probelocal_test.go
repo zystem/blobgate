@@ -27,14 +27,14 @@ func TestProbeFindsAnUnreadableLocalNode(t *testing.T) {
 	if err := os.Chmod(r.nodes[1], 0o000); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(r.nodes[1], 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(r.nodes[1], 0o750) }) //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 	for range 3 {
 		r.s.ProbeOnce(ctx)
 	}
 	if v := r.view("/status.json", ""); v.Stores[0].Nodes[1].State != "dead" || v.Stores[0].Nodes[0].State != "ok" || v.Status != "yellow" {
 		t.Fatalf("an unreadable directory: %+v", v)
 	}
-	if err := os.Chmod(r.nodes[1], 0o755); err != nil {
+	if err := os.Chmod(r.nodes[1], 0o750); err != nil { //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 		t.Fatal(err)
 	}
 	r.s.ProbeOnce(ctx)

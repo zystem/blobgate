@@ -112,7 +112,7 @@ func FuzzReadMeta(f *testing.F) {
 			}
 			for i := 0; i < len(k); i++ {
 				c := k[i]
-				if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+				if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
 					t.Fatalf("name %q", k)
 				}
 			}
@@ -177,8 +177,8 @@ func FuzzDeleteBody(f *testing.F) {
 // The body of the admin API that registers a store: the JSON is read, turned into settings, and checked. Whatever it holds, no panic, and settings that Check accepts have what a store needs.
 func FuzzStoreBody(f *testing.F) {
 	f.Add([]byte(`{"kind":"s3","endpoint":"http://h","bucket":"b","access_key_id":"k","secret_access_key":"s"}`))
-	f.Add([]byte(`{"kind":"nodes","min_acks":2,"nodes":[{"remote":":local:/tmp/x","label":"a"},{"remote":":ftp,host=h:/p"}]}`))
-	f.Add([]byte(`{"kind":"nodes","nodes":[{"remote":":"}]}`))
+	f.Add([]byte(`{"kind":"mirror","min_acks":2,"nodes":[{"remote":":local:/tmp/x","label":"a"},{"remote":":ftp,host=h:/p"}]}`))
+	f.Add([]byte(`{"kind":"mirror","nodes":[{"remote":":"}]}`))
 	f.Add([]byte(`{"kind":"s3","encryption":{"key_id":1,"keys":{"1":"0123456789abcdef"}}}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var b storeBody

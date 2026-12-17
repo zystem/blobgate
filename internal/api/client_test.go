@@ -32,7 +32,7 @@ func TestGoClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := io.ReadAll(body)
-	body.Close()
+	_ = body.Close()
 	if !bytes.Equal(data, big) || info.ContentType != "application/x-big" || info.Size != int64(len(big)) {
 		t.Fatalf("get: %d bytes, %+v", len(data), info)
 	}
@@ -43,7 +43,7 @@ func TestGoClient(t *testing.T) {
 	if data, _ = io.ReadAll(body); !bytes.Equal(data, big[100:200]) {
 		t.Fatal("range")
 	}
-	body.Close()
+	_ = body.Close()
 	st, err := c.Stat(ctx, "main", "go/big")
 	if err != nil || st.Meta["owner"] != "go" || st.ETag == "" {
 		t.Fatalf("stat: %v %+v", err, st)

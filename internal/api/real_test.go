@@ -39,7 +39,7 @@ type sftpgo struct {
 // used. The packages of tests run side by side and each has its own stretch: here 23000..25999.
 var (
 	portMu sync.Mutex
-	portAt = rand.IntN(3000)
+	portAt = rand.IntN(3000) //nolint:gosec // test: a random port to avoid a clash, not a secret
 )
 
 func freePort(t *testing.T) int {
@@ -50,7 +50,7 @@ func freePort(t *testing.T) int {
 		portAt++
 		p := 23000 + portAt%3000
 		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", p)); err == nil {
-			l.Close()
+			_ = l.Close()
 			return p
 		}
 	}
@@ -71,7 +71,7 @@ func startSFTPGo(t *testing.T, id string) *sftpgo {
 			if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p+i)); err != nil {
 				ok = false
 			} else {
-				l.Close()
+				_ = l.Close()
 			}
 		}
 		if ok {
@@ -79,7 +79,7 @@ func startSFTPGo(t *testing.T, id string) *sftpgo {
 			break
 		}
 	}
-	_ = exec.Command("docker", "rm", "-f", s.name).Run()
+	_ = exec.Command("docker", "rm", "-f", s.name).Run() //nolint:gosec // test: the program and its arguments are fixed by the test
 	args := []string{"run", "-d", "--name", s.name,
 		"-p", fmt.Sprintf("127.0.0.1:%d:8080", s.httpP), "-p", fmt.Sprintf("127.0.0.1:%d:8090", s.webdavP),
 		"-p", fmt.Sprintf("127.0.0.1:%d:2121", s.ftpP), "-p", fmt.Sprintf("127.0.0.1:%d:2022", s.sftpP),
@@ -89,10 +89,10 @@ func startSFTPGo(t *testing.T, id string) *sftpgo {
 		"-e", "SFTPGO_WEBDAVD__BINDINGS__0__PORT=8090", "-e", "SFTPGO_SFTPD__BINDINGS__0__PORT=2022",
 		"-e", "SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN=true", "-e", "SFTPGO_DEFAULT_ADMIN_USERNAME=admin", "-e", "SFTPGO_DEFAULT_ADMIN_PASSWORD=adminpass123",
 		"drakkan/sftpgo:latest"}
-	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		t.Skipf("docker could not start the server: %v %s", err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", s.name).Run() })
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", s.name).Run() }) //nolint:gosec // test: the program and its arguments are fixed by the test
 	// the admin API answers, then a user is made
 	var tok string
 	for i := 0; i < 60 && tok == ""; i++ {
@@ -104,7 +104,7 @@ func startSFTPGo(t *testing.T, id string) *sftpgo {
 				T string `json:"access_token"`
 			}
 			_ = json.NewDecoder(resp.Body).Decode(&v)
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			tok = v.T
 		}
 	}
@@ -119,7 +119,7 @@ func startSFTPGo(t *testing.T, id string) *sftpgo {
 	if err != nil || resp.StatusCode != 201 {
 		t.Fatalf("the user was not made: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return s
 }
 
@@ -137,14 +137,14 @@ func (s *sftpgo) sftp() map[string]any {
 
 func (s *sftpgo) docker(args ...string) {
 	s.t.Helper()
-	if out, err := exec.Command("docker", append(args, s.name)...).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", append(args, s.name)...).CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		s.t.Fatalf("docker %v: %v %s", args, err, out)
 	}
 }
 
 // the data of the user, as the server holds it (a list of files)
 func (s *sftpgo) files() []string {
-	out, _ := exec.Command("docker", "exec", s.name, "find", "/srv/sftpgo/data/u1/blobs", "-type", "f").Output()
+	out, _ := exec.Command("docker", "exec", s.name, "find", "/srv/sftpgo/data/u1/blobs", "-type", "f").Output() //nolint:gosec // test: the program and its arguments are fixed by the test
 	return strings.Fields(string(out))
 }
 
@@ -205,7 +205,7 @@ func TestRealNodeAwayAndLostDisk(t *testing.T) {
 	ftp.docker("start")
 	time.Sleep(3 * time.Second)
 	w := r.worker("w1", func(c *maint.Config) { c.RetryBase = time.Second })
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	for i := 0; i < 5 && r.dbCount("storage_repair") > 0; i++ {
 		w.Pass(context.Background())
 		time.Sleep(1500 * time.Millisecond)
@@ -214,7 +214,7 @@ func TestRealNodeAwayAndLostDisk(t *testing.T) {
 		t.Fatalf("after the node is back: %d tasks, it holds %v", r.dbCount("storage_repair"), ftp.files())
 	}
 	// the disk of the ftp node is lost
-	if out, err := exec.Command("docker", "exec", ftp.name, "rm", "-rf", "/srv/sftpgo/data/u1/blobs").CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "exec", ftp.name, "rm", "-rf", "/srv/sftpgo/data/u1/blobs").CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		t.Fatalf("%v %s", err, out)
 	}
 	if made := w.CheckPass(context.Background()); made != 2 {
@@ -319,6 +319,11 @@ func TestRealS3DoorDedupCopyAndStatus(t *testing.T) {
 	}
 	r.refsAreTheRows()
 
+	w := realNodeAway(t, r, c, ctx, ftp)
+	realDeletes(t, r, c, ctx, dav, ftp, w)
+}
+
+func realNodeAway(t *testing.T, r *rig, c *s3.Client, ctx context.Context, ftp *sftpgo) *maint.Worker {
 	// a node that goes away: dead on the page after three probes, the store goes on (min_acks 1) and queues the copy, which lags when it has waited; back, the repair gives it the block, green again
 	status := func() statusView {
 		t.Helper()
@@ -369,7 +374,7 @@ func TestRealS3DoorDedupCopyAndStatus(t *testing.T) {
 		t.Fatalf("the node is back and a copy has waited long: %+v", v)
 	}
 	w := r.worker("w5", func(c *maint.Config) { c.RetryBase = time.Second })
-	w.Lease(ctx, "repair")
+	_, _ = w.Lease(ctx, "repair")
 	for i := 0; i < 8 && r.dbCount("storage_repair") > 0; i++ {
 		w.Pass(ctx)
 		time.Sleep(1500 * time.Millisecond)
@@ -380,7 +385,10 @@ func TestRealS3DoorDedupCopyAndStatus(t *testing.T) {
 	if v := status(); nodeOf(v, "ftp-box") != "ok" || nodeOf(v, "dav-box") != "ok" {
 		t.Fatalf("after the repair: %+v", v)
 	}
+	return w
+}
 
+func realDeletes(t *testing.T, r *rig, c *s3.Client, ctx context.Context, dav, ftp *sftpgo, w *maint.Worker) {
 	// deletes leave nothing on the nodes once the worker has swept the sets
 	for _, bucket := range []string{"mix", "gar"} {
 		lo, _ := c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket)})
@@ -462,7 +470,7 @@ func s3Round(t *testing.T, r *rig, c *s3.Client, bucket string, body []byte, fil
 func startAgain(t *testing.T, name string) {
 	t.Helper()
 	for i := 0; ; i++ {
-		out, err := exec.Command("docker", "start", name).CombinedOutput()
+		out, err := exec.Command("docker", "start", name).CombinedOutput() //nolint:gosec // test: the program and its arguments are fixed by the test
 		if err == nil {
 			return
 		}
@@ -475,7 +483,7 @@ func startAgain(t *testing.T, name string) {
 
 // the files of the user on the SFTP path of the server
 func (s *sftpgo) sftpFiles() []string {
-	out, _ := exec.Command("docker", "exec", s.name, "find", "/srv/sftpgo/data/u1/blobs-sftp", "-type", "f").Output()
+	out, _ := exec.Command("docker", "exec", s.name, "find", "/srv/sftpgo/data/u1/blobs-sftp", "-type", "f").Output() //nolint:gosec // test: the program and its arguments are fixed by the test
 	return strings.Fields(string(out))
 }
 
@@ -493,13 +501,13 @@ func startMinIO(t *testing.T) *minio {
 	if os.Getenv("BLOBGATE_DOCKER_TESTS") != "1" {
 		t.Skip("BLOBGATE_DOCKER_TESTS=1 runs the tests with real servers")
 	}
-	m := &minio{port: freePort(t), user: "minioadmin", pass: "minioadmin-secret-123", bucket: "blobgate-test"}
+	m := &minio{port: freePort(t), user: "minioadmin", pass: "minioadmin-secret-123", bucket: "blobgate-test"} //nolint:gosec // test: a fixed value of the documentation or of the vectors, not a secret
 	image := minioImage
 	if v := os.Getenv("BLOBGATE_TEST_MINIO_IMAGE"); v != "" { // another image, or one that is not there (the round then goes on without MinIO)
 		image = v
 	}
 	_ = exec.Command("docker", "rm", "-f", "blobgate-test-minio").Run()
-	out, err := exec.Command("docker", "run", "-d", "--name", "blobgate-test-minio", "-p", fmt.Sprintf("127.0.0.1:%d:9000", m.port), "-e", "MINIO_ROOT_USER="+m.user, "-e", "MINIO_ROOT_PASSWORD="+m.pass,
+	out, err := exec.Command("docker", "run", "-d", "--name", "blobgate-test-minio", "-p", fmt.Sprintf("127.0.0.1:%d:9000", m.port), "-e", "MINIO_ROOT_USER="+m.user, "-e", "MINIO_ROOT_PASSWORD="+m.pass, //nolint:gosec // test: the program and its arguments are fixed by the test
 		image, "server", "/data").CombinedOutput()
 	if err != nil { // MinIO no longer publishes its images where they can be pulled: with no local image the round goes on without it
 		t.Logf("no MinIO in this run: %v %s", err, out)
@@ -510,7 +518,7 @@ func startMinIO(t *testing.T) *minio {
 	for i := 0; i < 60 && !up; i++ {
 		time.Sleep(500 * time.Millisecond)
 		if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/minio/health/live", m.port)); err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			up = resp.StatusCode == 200
 		}
 	}
@@ -552,7 +560,7 @@ func startSeaweed(t *testing.T) *minio {
 	}
 	m := &minio{port: freePort(t), user: "anything", pass: "anything-secret-123", bucket: "blobgate-test"}
 	_ = exec.Command("docker", "rm", "-f", "blobgate-test-seaweed").Run()
-	out, err := exec.Command("docker", "run", "-d", "--name", "blobgate-test-seaweed", "-p", fmt.Sprintf("127.0.0.1:%d:8333", m.port), "chrislusf/seaweedfs:3.85", "server", "-s3", "-dir=/data", "-s3.port=8333").CombinedOutput()
+	out, err := exec.Command("docker", "run", "-d", "--name", "blobgate-test-seaweed", "-p", fmt.Sprintf("127.0.0.1:%d:8333", m.port), "chrislusf/seaweedfs:3.85", "server", "-s3", "-dir=/data", "-s3.port=8333").CombinedOutput() //nolint:gosec // test: the program and its arguments are fixed by the test
 	if err != nil {
 		t.Skipf("docker could not start seaweedfs: %v %s", err, out)
 	}
@@ -652,6 +660,11 @@ func TestRealMinIOAndSFTP(t *testing.T) {
 	}
 	r.refsAreTheRows()
 
+	realSFTPAway(t, r, ctx, b)
+	realMinIODeletes(t, r, c, ctx, b, m)
+}
+
+func realSFTPAway(t *testing.T, r *rig, ctx context.Context, b *sftpgo) {
 	// the SFTP node goes away
 	state := func(name string) string {
 		code, d, _ := r.do("GET", "/status.json", nil, nil)
@@ -686,6 +699,9 @@ func TestRealMinIOAndSFTP(t *testing.T) {
 		t.Fatalf("the SFTP node is back: %s", state("sftp-box"))
 	}
 
+}
+
+func realMinIODeletes(t *testing.T, r *rig, c *s3.Client, ctx context.Context, b *sftpgo, m *minio) {
 	// deletes leave nothing
 	buckets := []string{"sftp"}
 	if m != nil {
@@ -702,7 +718,7 @@ func TestRealMinIOAndSFTP(t *testing.T) {
 		}
 	}
 	w := r.worker("w6", nil)
-	w.Lease(ctx, "repair")
+	_, _ = w.Lease(ctx, "repair")
 	left := func() int {
 		if m == nil {
 			return 0

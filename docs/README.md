@@ -17,6 +17,7 @@ Every page is of one kind (Diátaxis). The README at the root is the way in.
 | [metrics.md](metrics.md) | reference | every metric |
 | [../internal/api/openapi.yaml](../internal/api/openapi.yaml) | reference | the HTTP API (served at `/v1/openapi.yaml`; a test keeps it equal to the routes) |
 | [release.md](release.md) | how-to | cut a release: what the tag does, what to check after |
+| [linting.md](linting.md) | explanation and reference | the linters that run on every change, the thresholds, and what to do with a finding |
 | [fuzzing.md](fuzzing.md) | explanation and reference | what is fuzzed, what each target checks, when it runs |
 | [verifying-releases.md](verifying-releases.md) | how-to | check the signatures, the provenance and the repeatable build of a release |
 | [upgrading.md](upgrading.md) | how-to | upgrade, and what is kept across releases |

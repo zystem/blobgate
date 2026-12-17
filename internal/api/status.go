@@ -194,7 +194,7 @@ func localRootReadable(f fs.Fs) error {
 	if err != nil {
 		return err
 	}
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	if _, err := d.Readdirnames(1); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}

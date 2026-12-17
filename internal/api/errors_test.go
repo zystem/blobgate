@@ -150,7 +150,7 @@ func (r *rig) shimDo(method, path, grant string, hdr map[string]string, body []b
 	if err != nil {
 		return 0
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
 }
 

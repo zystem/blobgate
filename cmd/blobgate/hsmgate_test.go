@@ -49,7 +49,7 @@ func (h *hsmDev) start(t *testing.T, bin string) {
 	// ready when it accepts a connection (its output is read only after it has ended: os/exec writes to the buffer from another goroutine)
 	for i := 0; i < 100; i++ {
 		if c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", h.port), 200*time.Millisecond); err == nil {
-			c.Close()
+			_ = c.Close()
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
@@ -76,7 +76,7 @@ func startHsmgate(t *testing.T, requirePQ bool) *hsmDev {
 	if requirePQ {
 		h.stop()
 		cfgPath := filepath.Join(h.dir, "hsmgate.yaml")
-		cfg, err := os.ReadFile(cfgPath)
+		cfg, err := os.ReadFile(cfgPath) //nolint:gosec // test: the path is made by the test
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -84,7 +84,7 @@ func startHsmgate(t *testing.T, requirePQ bool) *hsmDev {
 			t.Fatalf("no tls section in %s", cfg)
 		}
 		cfg = bytes.Replace(cfg, []byte("\ntls:\n"), []byte("\ntls:\n  require_post_quantum: true\n"), 1)
-		if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil {
+		if err := os.WriteFile(cfgPath, cfg, 0o600); err != nil { //nolint:gosec // test: the path is made by the test
 			t.Fatal(err)
 		}
 		h.start(t, bin)
@@ -110,7 +110,7 @@ func (h *hsmDev) groups(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	var out []string
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
@@ -177,7 +177,7 @@ func TestSealKeyWithARealHsmgate(t *testing.T) {
 				pool.AppendCertsFromPEM(pem)
 				conn, err := tls.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", h.port), &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, RootCAs: pool, CurvePreferences: []tls.CurveID{tls.X25519}})
 				if err == nil {
-					conn.Close()
+					_ = conn.Close()
 					t.Error("a client with no ML-KEM connected to a service with require_post_quantum")
 				}
 			}
@@ -314,7 +314,7 @@ func (p *proc) adminPut(t *testing.T, name, node string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return resp.StatusCode
 }
 

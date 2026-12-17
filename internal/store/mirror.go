@@ -179,55 +179,13 @@ func (m *Mirror) Put(ctx context.Context, rel string, size int64, src io.Reader)
 
 func (m *Mirror) put(ctx context.Context, rel string, size int64, src io.Reader, breaker bool) (WriteResult, error) {
 	n := len(m.Nodes)
-	// the nodes that failed are skipped until they have answered again, unless every node did fail (then there is nothing else to try)
-	skip := make([]bool, n)
-	if breaker {
-		// a node that failed, or that is still doing a write that was answered without it, is not waited for while the others are enough
-		well := 0
-		for _, node := range m.Nodes {
-			if !node.unwell() {
-				well++
-			}
-		}
-		for i, node := range m.Nodes {
-			switch {
-			case !node.unwell():
-			case well < m.MinAcks && (!node.failed() || node.due()): // the write cannot be done without it: it is the one that asks
-			default:
-				skip[i] = true
-				if node.failed() {
-					node.askAgain()
-				}
-			}
-		}
-		all := true
-		for _, s := range skip {
-			all = all && s
-		}
-		if all {
-			skip = make([]bool, n)
-		}
-	}
+	skip := m.chooseSkip(breaker)
 	// a write that has MinAcks nodes may leave the others behind (see StragglerGrace); a write that needs every node waits for every node
 	mayLeave := breaker && m.MinAcks < n-countTrue(skip)
-	// a place on every node, taken in the order of the nodes: two writers that wait for each other's nodes would never end if they took them in another order
-	var held []*Node
-	release := func() {
-		for _, node := range held {
-			<-node.slots
-		}
-	}
-	for i, node := range m.Nodes {
-		if skip[i] {
-			continue
-		}
-		select {
-		case node.slots <- struct{}{}:
-			held = append(held, node)
-		case <-ctx.Done():
-			release()
-			return WriteResult{}, ctx.Err()
-		}
+	// a place on every node, taken in the order of the nodes: two writers that wait for each other's nodes would never end if they took them in another order; from here every node gives its
+	// place back when its write is done
+	if err := m.takeSlots(ctx, skip); err != nil {
+		return WriteResult{}, err
 	}
 	// the nodes write with a context of their own: the caller's ends the writes while the call goes on, not the ones of nodes left behind after it has been answered
 	wctx, cancelW := context.WithCancel(context.WithoutCancel(ctx))
@@ -253,46 +211,132 @@ func (m *Mirror) put(ctx context.Context, rel string, size int64, src io.Reader,
 		}
 		active++
 		laneDone := make(chan struct{})
-		go func(i int) {
-			defer close(laneDone)
-			for chunk := range fo.lanes[i] {
-				if fo.dead[i].Load() {
-					continue // what is left in the queue of a node that failed is dropped
-				}
-				if _, werr := fo.pipes[i].Write(chunk); werr != nil {
-					fo.dead[i].Store(true)
-				}
-			}
-			if fo.srcErr != nil {
-				fo.pipes[i].CloseWithError(fo.srcErr)
-			} else {
-				fo.pipes[i].Close()
-			}
-		}(i)
+		go fo.runLane(i, laneDone)
 		go func(i int, node *Node, pr *io.PipeReader) {
 			node.makeDir(wctx, rel)
 			_, err := node.F.Put(wctx, pr, object.NewStaticObjectInfo(rel, time.Now(), size, true, nil, nil))
 			if err != nil {
 				fo.errs[i] = err
 			}
-			pr.CloseWithError(errors.New("node is done"))
+			_ = pr.CloseWithError(errors.New("node is done"))
 			<-laneDone
 			<-node.slots
 			done <- i
 		}(i, node, pr)
 	}
-	held = nil // from here every node gives its place back when its write is done
 	start := time.Now()
-	h := sha256.New()
-	var total int64
-	buf := make([]byte, 256<<10)
-	var srcErr error
 	// a node that takes nothing for this long while the bytes are there is left behind (it fails the write; the repair queue gets it); with nodes to spare that is StragglerGrace, else half
 	// of the idle timeout, so that the nodes that are well are not held longer than their own timeout
 	laneWait := NodeTimeout() / 2
 	if mayLeave {
 		laneWait = min(laneWait, StragglerGrace)
 	}
+	digest, total, srcErr := fo.feed(src, laneWait)
+	if srcErr == nil && total != size {
+		srcErr = fmt.Errorf("the body is %d bytes, not the %d announced", total, size)
+	}
+	fo.srcErr = srcErr // read by the lanes after their channel is closed
+	for _, ch := range fo.lanes {
+		close(ch)
+	}
+	finished, _ := m.awaitNodes(fo, done, active, mayLeave && srcErr == nil, start)
+	close(answered)
+	res, behind, ok := m.collect(fo, skip, finished, srcErr)
+	if len(behind) == 0 {
+		cancelW()
+	} else {
+		metrics.NodesLeftBehind(m.Name, len(behind))
+		go m.settleBehind(fo, done, behind, cancelW)
+	}
+	res.SHA256, res.Bytes = hex.EncodeToString(digest), total
+	if srcErr != nil {
+		return res, srcErr
+	}
+	if ok < m.MinAcks {
+		return res, m.notEnough(res, ok)
+	}
+	return res, nil
+}
+
+// chooseSkip says which nodes a write leaves out: the nodes that failed are skipped until they have answered again, unless every node did fail (then there is nothing else to try).
+func (m *Mirror) chooseSkip(breaker bool) []bool {
+	n := len(m.Nodes)
+	skip := make([]bool, n)
+	if !breaker {
+		return skip
+	}
+	// a node that failed, or that is still doing a write that was answered without it, is not waited for while the others are enough
+	well := 0
+	for _, node := range m.Nodes {
+		if !node.unwell() {
+			well++
+		}
+	}
+	for i, node := range m.Nodes {
+		switch {
+		case !node.unwell():
+		case well < m.MinAcks && (!node.failed() || node.due()): // the write cannot be done without it: it is the one that asks
+		default:
+			skip[i] = true
+			if node.failed() {
+				node.askAgain()
+			}
+		}
+	}
+	all := true
+	for _, s := range skip {
+		all = all && s
+	}
+	if all {
+		skip = make([]bool, n)
+	}
+	return skip
+}
+
+// takeSlots takes a place on every node that is not skipped, in the order of the nodes. When ctx ends it gives back the places it took and returns the error of ctx.
+func (m *Mirror) takeSlots(ctx context.Context, skip []bool) error {
+	var held []*Node
+	for i, node := range m.Nodes {
+		if skip[i] {
+			continue
+		}
+		select {
+		case node.slots <- struct{}{}:
+			held = append(held, node)
+		case <-ctx.Done():
+			for _, h := range held {
+				<-h.slots
+			}
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// runLane writes the chunks of the lane of node i to the pipe the node reads from, and closes the pipe when the lane is closed (with the error of the source, if it had one).
+func (fo *fanout) runLane(i int, laneDone chan struct{}) {
+	defer close(laneDone)
+	for chunk := range fo.lanes[i] {
+		if fo.dead[i].Load() {
+			continue // what is left in the queue of a node that failed is dropped
+		}
+		if _, werr := fo.pipes[i].Write(chunk); werr != nil {
+			fo.dead[i].Store(true)
+		}
+	}
+	if fo.srcErr != nil {
+		_ = fo.pipes[i].CloseWithError(fo.srcErr)
+	} else {
+		_ = fo.pipes[i].Close()
+	}
+}
+
+// feed reads src and gives every chunk to the lane of every node that is not dead; a node whose lane takes nothing for laneWait is dead from then on. It returns the SHA-256 of what it read, how
+// many bytes that was, and the error of src (io.EOF is the end, not an error).
+func (fo *fanout) feed(src io.Reader, laneWait time.Duration) ([]byte, int64, error) {
+	h := sha256.New()
+	var total int64
+	buf := make([]byte, 256<<10)
 	for {
 		k, err := src.Read(buf)
 		if k > 0 {
@@ -310,29 +354,25 @@ func (m *Mirror) put(ctx context.Context, rel string, size int64, src io.Reader,
 					timer.Stop()
 				case <-timer.C:
 					fo.dead[i].Store(true)
-					fo.pipes[i].CloseWithError(errors.New("the node stopped taking bytes"))
+					_ = fo.pipes[i].CloseWithError(errors.New("the node stopped taking bytes"))
 				}
 			}
 		}
 		if err != nil {
-			if err != io.EOF {
-				srcErr = err
+			if err == io.EOF {
+				err = nil
 			}
-			break
+			return h.Sum(nil), total, err
 		}
 	}
-	if srcErr == nil && total != size {
-		srcErr = fmt.Errorf("the body is %d bytes, not the %d announced", total, size)
-	}
-	fo.srcErr = srcErr // read by the lanes after their channel is closed
-	for _, ch := range fo.lanes {
-		close(ch)
-	}
-	// wait for the nodes: all of them, or, once MinAcks have taken the block, as long again as the write has taken so far (at least StragglerGrace)
-	finished := make([]bool, n)
+}
+
+// awaitNodes waits for the nodes: all of them, or, once MinAcks have taken the block and mayLeave is true, as long again as the write has taken so far (at least StragglerGrace). It returns which
+// nodes finished and how many of those took the block.
+func (m *Mirror) awaitNodes(fo *fanout, done chan int, active int, mayLeave bool, start time.Time) ([]bool, int) {
+	finished := make([]bool, len(m.Nodes))
 	ok, pending := 0, active
 	var grace <-chan time.Time
-wait:
 	for pending > 0 {
 		select {
 		case i := <-done:
@@ -341,20 +381,21 @@ wait:
 			if fo.errs[i] == nil && !fo.dead[i].Load() {
 				ok++
 			}
-			if mayLeave && srcErr == nil && ok >= m.MinAcks && pending > 0 && grace == nil {
+			if mayLeave && ok >= m.MinAcks && pending > 0 && grace == nil {
 				grace = time.After(max(StragglerGrace, time.Since(start)))
 			}
 		case <-grace:
-			break wait
+			return finished, ok
 		}
 	}
-	close(answered)
-	res := WriteResult{SHA256: hex.EncodeToString(h.Sum(nil)), Bytes: total}
-	ok = 0
-	var behind []*Node
+	return finished, ok
+}
+
+// collect says what became of every node: the ones that took the block are marked up, the ones that did not are in res.Failed with their errors, the ones still writing are behind (the caller queues
+// the copy for them, as for a node that failed; if their write ends well after all, the repair finds the block there). ok is how many took the block.
+func (m *Mirror) collect(fo *fanout, skip, finished []bool, srcErr error) (res WriteResult, behind []*Node, ok int) {
 	for i, node := range m.Nodes {
 		if !skip[i] && !finished[i] {
-			// still writing: the caller queues the copy for it, as for a node that failed; if the write ends well after all, the repair finds the block there
 			behind = append(behind, node)
 			node.behind.Add(1)
 			res.Failed = append(res.Failed, node)
@@ -377,45 +418,41 @@ wait:
 		}
 		metrics.NodeError(m.Name, node.ID, "write")
 	}
-	if len(behind) == 0 {
-		cancelW()
-	} else {
-		metrics.NodesLeftBehind(m.Name, len(behind))
-		go func() { // the writes left behind end in their own time (the node's timeout at most), and what they end with is what the node is taken for
-			for range behind {
-				i := <-done
-				node := m.Nodes[i]
-				if fo.errs[i] == nil && !fo.dead[i].Load() {
-					node.markUp()
-				} else {
-					if e := fo.errs[i]; e == nil || !IsNoSpace(e) {
-						node.markDown()
-					}
-					metrics.NodeError(m.Name, node.ID, "write")
-				}
-				node.behind.Add(-1)
+	return res, behind, ok
+}
+
+// settleBehind waits for the writes that were left behind: they end in their own time (the node's timeout at most), and what they end with is what the node is taken for.
+func (m *Mirror) settleBehind(fo *fanout, done chan int, behind []*Node, cancelW context.CancelFunc) {
+	for range behind {
+		i := <-done
+		node := m.Nodes[i]
+		if fo.errs[i] == nil && !fo.dead[i].Load() {
+			node.markUp()
+		} else {
+			if e := fo.errs[i]; e == nil || !IsNoSpace(e) {
+				node.markDown()
 			}
-			cancelW()
-		}()
-	}
-	if srcErr != nil {
-		return res, srcErr
-	}
-	if ok < m.MinAcks {
-		var full []string
-		detail := ""
-		for i, f := range res.Failed {
-			if IsNoSpace(res.Errs[i]) {
-				full = append(full, f.Label())
-				detail = res.Errs[i].Error()
-			}
+			metrics.NodeError(m.Name, node.ID, "write")
 		}
-		if len(full) > 0 {
-			return res, &ErrNoSpace{Store: m.Name, Nodes: full, Detail: detail}
-		}
-		return res, &ErrUnavailable{fmt.Sprintf("%d of %d nodes took the block, %d are needed: %v", ok, n, m.MinAcks, res.Errs)}
+		node.behind.Add(-1)
 	}
-	return res, nil
+	cancelW()
+}
+
+// notEnough is the error of a write that fewer than MinAcks nodes took: no space when nodes said so, else unavailable.
+func (m *Mirror) notEnough(res WriteResult, ok int) error {
+	var full []string
+	detail := ""
+	for i, f := range res.Failed {
+		if IsNoSpace(res.Errs[i]) {
+			full = append(full, f.Label())
+			detail = res.Errs[i].Error()
+		}
+	}
+	if len(full) > 0 {
+		return &ErrNoSpace{Store: m.Name, Nodes: full, Detail: detail}
+	}
+	return &ErrUnavailable{fmt.Sprintf("%d of %d nodes took the block, %d are needed: %v", ok, len(m.Nodes), m.MinAcks, res.Errs)}
 }
 
 func countTrue(b []bool) int {
@@ -515,7 +552,7 @@ func readWhole(ctx context.Context, n *Node, rel string, size int64) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	defer rc.Close()
+	defer func() { _ = rc.Close() }()
 	// the buffer is made of the size the block must have: reading with a growing buffer holds up to twice the block while it grows
 	data := make([]byte, size)
 	if _, err := io.ReadFull(rc, data); err != nil {

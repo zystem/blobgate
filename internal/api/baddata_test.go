@@ -50,11 +50,11 @@ func TestDamagedBlockIsNeverRead(t *testing.T) {
 					fs := blockFiles(t, r.nodes[victim])
 					good := map[string][]byte{}
 					for _, f := range fs {
-						good[f], _ = os.ReadFile(filepath.Join(r.nodes[victim], f))
+						good[f], _ = os.ReadFile(filepath.Join(r.nodes[victim], f)) //nolint:gosec // test: the path is made by the test
 					}
 					// damage every block on the victim: a read must come from the other node, block by block
 					for f, b := range good {
-						if err := os.WriteFile(filepath.Join(r.nodes[victim], f), hurt(b), 0o644); err != nil {
+						if err := os.WriteFile(filepath.Join(r.nodes[victim], f), hurt(b), 0o600); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -67,7 +67,7 @@ func TestDamagedBlockIsNeverRead(t *testing.T) {
 					// A read that walked round the damaged first node queued a repair for it, one task for each of its two blocks: no check was needed. A damaged second node is never met by a read (the first
 					// node answers), so only the deep check (off by default) finds it.
 					w := r.worker("w1", nil)
-					w.Lease(context.Background(), "repair")
+					_, _ = w.Lease(context.Background(), "repair")
 					if want := map[int]int64{0: 2, 1: 0}[victim]; r.count("storage_repair") != want {
 						t.Fatalf("%d repair tasks after the reads, want %d", r.count("storage_repair"), want)
 					}
@@ -76,14 +76,14 @@ func TestDamagedBlockIsNeverRead(t *testing.T) {
 							t.Fatal("the check by size saw damage it cannot see")
 						}
 						deep := r.worker("w1", func(c *maint.Config) { c.Deep = true })
-						deep.Lease(context.Background(), "repair")
+						_, _ = deep.Lease(context.Background(), "repair")
 						if deep.CheckPass(context.Background()) == 0 {
 							t.Fatalf("the deep check saw nothing of %s", name)
 						}
 					}
 					w.Pass(context.Background())
 					for f, b := range good {
-						got, _ := os.ReadFile(filepath.Join(r.nodes[victim], f))
+						got, _ := os.ReadFile(filepath.Join(r.nodes[victim], f)) //nolint:gosec // test: the path is made by the test
 						if !bytes.Equal(got, b) {
 							t.Fatalf("%s was not repaired (%d bytes, was %d)", f, len(got), len(b))
 						}
@@ -95,7 +95,7 @@ func TestDamagedBlockIsNeverRead(t *testing.T) {
 					// both nodes damaged: refused, never the wrong bytes
 					for n := 0; n < 2; n++ {
 						for f, b := range good {
-							_ = os.WriteFile(filepath.Join(r.nodes[n], f), hurt(b), 0o644)
+							_ = os.WriteFile(filepath.Join(r.nodes[n], f), hurt(b), 0o600)
 						}
 					}
 					code, d := r.get("k/big", 0, len(body)-1)

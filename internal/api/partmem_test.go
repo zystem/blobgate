@@ -64,7 +64,7 @@ func TestMemoryOfQuietPartUploads(t *testing.T) {
 			if err != nil {
 				return
 			}
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			mu.Lock()
 			codes[resp.StatusCode]++
 			mu.Unlock()

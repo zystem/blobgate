@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"math"
 	"net/http"
@@ -348,7 +349,7 @@ func readMeta(r *http.Request) (objMeta, *herr) {
 		}
 		for i := 0; i < len(key); i++ {
 			c := key[i]
-			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
 				return om, &herr{400, "invalid_metadata", "a metadata name is letters, digits, - and _"}
 			}
 		}
@@ -490,22 +491,17 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, m *store.Mirr
 		_, _ = s.DB.Exec(context.WithoutCancel(ctx), false, rq.S("DELETE FROM storage_uploads WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen))
 		e.write(w)
 	}
-	var total int64
-	var blocks, plain []string
-	var enc uint32
-	var digest, md5sum string // of the whole body, when this write has seen it all
-	sum5 := md5.New()         // #nosec G401 -- see the import
+	var wr putResult
+	sum5 := md5.New() // #nosec G401 -- see the import
 	switch {
 	case size == 0:
 		// an empty object has no block: the row says so
 	case size > 0 && size <= BlockSize:
-		w0, e := s.writeBlock(ctx, m, full, gen, 0, size, given, io.TeeReader(r.Body, sum5))
-		if e != nil {
+		var e *herr
+		if wr, e = s.putOneBlock(ctx, m, full, gen, size, given, io.TeeReader(r.Body, sum5), sum5); e != nil {
 			fail2(e)
 			return
 		}
-		total, blocks, plain, enc, digest = size, []string{w0.stored}, []string{w0.plain}, w0.enc, w0.plain
-		md5sum = hex.EncodeToString(sum5.Sum(nil))
 	default:
 		if err := s.hold(ctx, tenantOfKey(full), heldWrite, true); err != nil { // the buffer of a block is held for as long as the writer takes to send it
 			_, _ = s.DB.Exec(context.WithoutCancel(ctx), false, rq.S("DELETE FROM storage_uploads WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen))
@@ -515,77 +511,115 @@ func (s *Server) putObject(w http.ResponseWriter, r *http.Request, m *store.Mirr
 			return // or the client has gone
 		}
 		defer s.unhold(tenantOfKey(full), heldWrite)
-		buf := make([]byte, BlockSize)
-		whole := sha256.New()
-		for n := 0; ; n++ {
-			k, err := io.ReadFull(r.Body, buf)
-			if k > 0 {
-				total += int64(k)
-				if s.cfg.MaxObject > 0 && total > s.cfg.MaxObject {
-					s.purge(ctx, m, full, gen)
-					fail2(&herr{413, "too_large", fmt.Sprintf("an object is at most %d bytes", s.cfg.MaxObject)})
-					return
-				}
-				whole.Write(buf[:k])
-				sum5.Write(buf[:k])
-				sum := sha256.Sum256(buf[:k])
-				w0, e := s.writeBlock(ctx, m, full, gen, n, int64(k), hex.EncodeToString(sum[:]), bytes.NewReader(buf[:k]))
-				if e != nil {
-					fail2(e)
-					return
-				}
-				blocks, plain, enc = append(blocks, w0.stored), append(plain, w0.plain), w0.enc
-			}
-			if err == io.EOF || err == io.ErrUnexpectedEOF {
-				break
-			}
-			if err != nil {
-				s.purge(ctx, m, full, gen)
-				fail2(&herr{503, "unavailable", s.hide("the body did not come whole", err)})
-				return
-			}
-		}
-		digest, md5sum = hex.EncodeToString(whole.Sum(nil)), hex.EncodeToString(sum5.Sum(nil))
-		if given != "" && digest != given {
-			s.purge(ctx, m, full, gen)
-			fail2(&herr{400, "sha256_mismatch", "the body is not the one X-Content-SHA256 names"})
-			return
-		}
-	}
-	if size < 0 || size > BlockSize { // what the body came to is known only now: the limit is checked again before the object is fixed
-		if e := s.checkQuota(ctx, m, held{key: full, upload: gen}, total); e != nil {
-			s.purge(ctx, m, full, gen)
+		var e *herr
+		if wr, e = s.putBlocks(ctx, m, full, gen, given, r.Body, sum5); e != nil {
 			fail2(e)
 			return
 		}
 	}
-	if want := r.Header.Get("Content-MD5"); want != "" && size != 0 { // the writer's own check of the body, as S3 has it
-		if raw, err := base64.StdEncoding.DecodeString(want); err != nil || hex.EncodeToString(raw) != md5sum {
-			s.purge(ctx, m, full, gen)
-			fail2(&herr{400, "md5_mismatch", "the body is not the one Content-MD5 names"})
-			return
-		}
+	if e := s.checkWritten(ctx, r, m, full, gen, size, wr.total, wr.md5sum); e != nil {
+		fail2(e)
+		return
 	}
 	s.at("put:after-block")
 	blockSize := int64(BlockSize)
 	if size > 0 && size <= BlockSize {
 		blockSize = size
 	}
-	if err := s.commit(ctx, m, full, gen, total, blockSize, blocks, plain, digest, md5sum, enc, om, cond); err != nil {
-		// the blocks are removed only when the generation is surely not the object's: an error of the database says nothing of whether the transaction was applied (a change of leader answers with an
-		// error after the commit), and removing the blocks of a generation that is live would lose the object. The same holds for a missing upload row: rqlite's node that sends a call on to the
-		// leader tries it twice by itself, so the transaction may have been applied by the first try and refused by the second, whose upload row the first had removed.
-		if s.surelyNotCommitted(ctx, m, full, gen) {
-			s.purge(ctx, m, full, gen)
-			_, _ = s.DB.Exec(context.WithoutCancel(ctx), true, rq.S("DELETE FROM storage_uploads WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen),
-				rq.S("DELETE FROM storage_parts WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen))
-		} else if errors.Is(err, errUploadGone) {
-			err = &rq.Error{Msg: "the upload row was gone when the object was fixed, and the object may have been written by an earlier try of the same call"}
-		}
-		s.fail(w, err)
+	if err := s.commit(ctx, m, full, gen, wr.total, blockSize, wr.blocks, wr.plain, wr.digest, wr.md5sum, wr.enc, om, cond); err != nil {
+		s.fail(w, s.afterFailedCommit(ctx, m, full, gen, err))
 		return
 	}
-	writeJSON(w, 200, map[string]any{"size": total})
+	writeJSON(w, 200, map[string]any{"size": wr.total})
+}
+
+// putResult is what a write of an object has put in the blocks of the stores.
+type putResult struct {
+	total          int64
+	blocks, plain  []string
+	enc            uint32
+	digest, md5sum string // of the whole body, when this write has seen it all
+}
+
+// putOneBlock writes an object that is at most one block, of the size the request announced.
+func (s *Server) putOneBlock(ctx context.Context, m *store.Mirror, full, gen string, size int64, given string, body io.Reader, sum5 hash.Hash) (putResult, *herr) {
+	w0, e := s.writeBlock(ctx, m, full, gen, 0, size, given, body)
+	if e != nil {
+		return putResult{}, e
+	}
+	return putResult{total: size, blocks: []string{w0.stored}, plain: []string{w0.plain}, enc: w0.enc, digest: w0.plain, md5sum: hex.EncodeToString(sum5.Sum(nil))}, nil
+}
+
+// putBlocks writes an object in blocks, as the body comes, and checks it against the limit of the module and the digest the writer gave. The blocks that were written are removed when it fails
+// for a reason that is not the node's.
+func (s *Server) putBlocks(ctx context.Context, m *store.Mirror, full, gen, given string, body io.Reader, sum5 hash.Hash) (putResult, *herr) {
+	var wr putResult
+	buf := make([]byte, BlockSize)
+	whole := sha256.New()
+	for n := 0; ; n++ {
+		k, err := io.ReadFull(body, buf)
+		if k > 0 {
+			wr.total += int64(k)
+			if s.cfg.MaxObject > 0 && wr.total > s.cfg.MaxObject {
+				s.purge(ctx, m, full, gen)
+				return putResult{}, &herr{413, "too_large", fmt.Sprintf("an object is at most %d bytes", s.cfg.MaxObject)}
+			}
+			whole.Write(buf[:k])
+			sum5.Write(buf[:k])
+			sum := sha256.Sum256(buf[:k])
+			w0, e := s.writeBlock(ctx, m, full, gen, n, int64(k), hex.EncodeToString(sum[:]), bytes.NewReader(buf[:k]))
+			if e != nil {
+				return putResult{}, e
+			}
+			wr.blocks, wr.plain, wr.enc = append(wr.blocks, w0.stored), append(wr.plain, w0.plain), w0.enc
+		}
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			break
+		}
+		if err != nil {
+			s.purge(ctx, m, full, gen)
+			return putResult{}, &herr{503, "unavailable", s.hide("the body did not come whole", err)}
+		}
+	}
+	wr.digest, wr.md5sum = hex.EncodeToString(whole.Sum(nil)), hex.EncodeToString(sum5.Sum(nil))
+	if given != "" && wr.digest != given {
+		s.purge(ctx, m, full, gen)
+		return putResult{}, &herr{400, "sha256_mismatch", "the body is not the one X-Content-SHA256 names"}
+	}
+	return wr, nil
+}
+
+// checkWritten checks what the body came to once it is all written: the limit again when its size was not known beforehand (it is known only now), and the Content-MD5 the writer gave. The
+// blocks are removed when a check fails.
+func (s *Server) checkWritten(ctx context.Context, r *http.Request, m *store.Mirror, full, gen string, size, total int64, md5sum string) *herr {
+	if size < 0 || size > BlockSize {
+		if e := s.checkQuota(ctx, m, held{key: full, upload: gen}, total); e != nil {
+			s.purge(ctx, m, full, gen)
+			return e
+		}
+	}
+	if want := r.Header.Get("Content-MD5"); want != "" && size != 0 { // the writer's own check of the body, as S3 has it
+		if raw, err := base64.StdEncoding.DecodeString(want); err != nil || hex.EncodeToString(raw) != md5sum {
+			s.purge(ctx, m, full, gen)
+			return &herr{400, "md5_mismatch", "the body is not the one Content-MD5 names"}
+		}
+	}
+	return nil
+}
+
+// afterFailedCommit removes what a write that did not commit left, and gives the error to answer with. The blocks are removed only when the generation is surely not the object's: an error of the
+// database says nothing of whether the transaction was applied (a change of leader answers with an error after the commit), and removing the blocks of a generation that is live would lose the
+// object. The same holds for a missing upload row: rqlite's node that sends a call on to the leader tries it twice by itself, so the transaction may have been applied by the first try and refused
+// by the second, whose upload row the first had removed.
+func (s *Server) afterFailedCommit(ctx context.Context, m *store.Mirror, full, gen string, err error) error {
+	if s.surelyNotCommitted(ctx, m, full, gen) {
+		s.purge(ctx, m, full, gen)
+		_, _ = s.DB.Exec(context.WithoutCancel(ctx), true, rq.S("DELETE FROM storage_uploads WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen),
+			rq.S("DELETE FROM storage_parts WHERE store = ? AND key = ? AND upload = ?", m.Name, full, gen))
+	} else if errors.Is(err, errUploadGone) {
+		err = &rq.Error{Msg: "the upload row was gone when the object was fixed, and the object may have been written by an earlier try of the same call"}
+	}
+	return err
 }
 
 func deleteBlock(ctx context.Context, m *store.Mirror, rel string) []*store.Node {

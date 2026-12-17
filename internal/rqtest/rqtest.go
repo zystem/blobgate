@@ -132,7 +132,7 @@ func (c *Cluster) readyz(n Node) bool {
 	if err != nil {
 		return false
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	return resp.StatusCode == 200
 }
 
@@ -168,7 +168,7 @@ func (c *Cluster) serve() {
 			return
 		}
 		go func() {
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			first, all := int(c.next.Add(1)), c.nodes()
 			var order []Node
 			for pass := 0; pass < 2 && len(order) == 0; pass++ {
@@ -184,8 +184,8 @@ func (c *Cluster) serve() {
 				if err != nil {
 					continue
 				}
-				defer b.Close()
-				go func() { _, _ = io.Copy(b, conn); b.Close() }()
+				defer func() { _ = b.Close() }()
+				go func() { _, _ = io.Copy(b, conn); _ = b.Close() }()
 				_, _ = io.Copy(conn, b)
 				return
 			}
@@ -200,7 +200,7 @@ func (c *Cluster) Status(n Node) (state string, nodes int) {
 	if err != nil {
 		return "", 0
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var s struct {
 		Store struct {
 			Raft struct {
@@ -258,7 +258,7 @@ func (c *Cluster) Close() {
 	c.once.Do(func() {
 		close(c.done)
 		if c.ln != nil {
-			c.ln.Close()
+			_ = c.ln.Close()
 		}
 		for _, n := range c.nodes() {
 			_, _ = dockerCall("DELETE", "/containers/"+url.PathEscape(n.Name)+"?force=1&v=1", nil)
@@ -274,7 +274,7 @@ func Size(url string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var s struct {
 		Store struct {
 			Nodes []any `json:"nodes"`

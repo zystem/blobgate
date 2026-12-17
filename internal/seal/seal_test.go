@@ -8,7 +8,7 @@ import (
 
 // A fixed value, so that a change of the format (the key derivation, the layout, the additional data) fails here and does not quietly make the stored secrets unreadable.
 const (
-	fixedSecret = "a-seal-key-for-the-vectors"
+	fixedSecret = "a-seal-key-for-the-vectors"                                       //nolint:gosec // test: a fixed value of the documentation or of the vectors, not a secret
 	legacyKey   = "084e2538b4d12779c3a4b9998686e4658dcb0ef6c2a0d3064dd4bcc26808528f" // of the first version: SHA-256("cinim/storage/seal/v2|" + secret)
 	fixedKey    = "3940fe2228aea3fa9f9875476853c316e36503e3edd08dcb9ea0c746f9df9e55" // SHA-256("blobgate/seal/v3|" + secret)
 	fixedStore  = "garage-main"

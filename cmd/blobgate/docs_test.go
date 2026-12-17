@@ -9,7 +9,7 @@ import (
 )
 
 func read(t *testing.T, p string) string {
-	b, err := os.ReadFile(p)
+	b, err := os.ReadFile(p) //nolint:gosec // test: the path is made by the test
 	if err != nil {
 		t.Fatal(err)
 	}
