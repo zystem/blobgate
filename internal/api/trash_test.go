@@ -208,7 +208,7 @@ func TestTrashIsEmptiedByTheWorker(t *testing.T) {
 	r.core("DELETE", "/v1/stores/main/objects/k/old", "", nil, nil)
 	later := func(d time.Duration) *maint.Worker {
 		w := r.worker("w", func(c *maint.Config) { c.Now = func() time.Time { return time.Now().Add(d) } })
-		w.Lease(context.Background(), "repair")
+		_, _ = w.Lease(context.Background(), "repair")
 		return w
 	}
 	later(30 * time.Second).Pass(context.Background()) // not yet
@@ -241,7 +241,7 @@ func TestTrashAndCrash(t *testing.T) {
 	// the worker's clock is far on, but the object is restored before the worker looks at it
 	c.core("POST", "/v1/stores/main/objects/k/a", "restore", nil, nil)
 	w := c.worker("w", func(cfg *maint.Config) { cfg.Now = func() time.Time { return time.Now().Add(time.Hour) } })
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	w.Pass(context.Background())
 	if code, _ := c.get("k/a", 0, 1); code != 206 {
 		t.Fatal("a restored object was removed by the worker")
@@ -288,8 +288,13 @@ func TestQuotas(t *testing.T) {
 	if len(files(r.nodes[0])) != before {
 		t.Fatalf("a refused write left blocks: %d vs %d", len(files(r.nodes[0])), before)
 	}
+	quotasUsage(t, r)
+	quotasMultipart(t, r)
+}
+
+func quotasUsage(t *testing.T, r *rig) {
 	// the usage, for the tenant and for the operator
-	code, d, _ = r.core("GET", "/v1/stores/main/usage", "", nil, nil)
+	code, d, _ := r.core("GET", "/v1/stores/main/usage", "", nil, nil)
 	var u struct {
 		Objects, Bytes int64
 		Quota          struct {
@@ -313,6 +318,9 @@ func TestQuotas(t *testing.T) {
 	if code, _ := r.put("c", pattern(3000)); code != 200 {
 		t.Fatal("room freed by a delete")
 	}
+}
+
+func quotasMultipart(t *testing.T, r *rig) {
 	// multipart: the size when it is completed (room for one more object, not for the bytes)
 	r.admin("PUT", "/v1/admin/quotas/main/001", map[string]any{"max_bytes": 100000, "max_objects": 10})
 	_, bd, _ := r.core("POST", "/v1/stores/main/objects/big", "uploads", nil, nil)

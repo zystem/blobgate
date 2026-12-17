@@ -42,7 +42,7 @@ func TestHsmgateClientOffersALPN(t *testing.T) {
 	pool.AddCert(srv.Certificate())
 	plain := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}}}
 	if resp, err := plain.Get(srv.URL); err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		t.Fatal("the stand-in accepted a client that offers no ALPN protocol")
 	}
 

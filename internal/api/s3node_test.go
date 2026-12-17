@@ -50,13 +50,13 @@ func partsOf(t *testing.T, c *s3.Client, bucket, key string, body []byte, from, 
 	const sz = 8 << 20
 	for n := from; n < to; n++ {
 		t0 := time.Now()
-		up, err := c.UploadPart(context.Background(), &s3.UploadPartInput{Bucket: aws.String(bucket), Key: aws.String(key), UploadId: upload, PartNumber: aws.Int32(int32(n + 1)),
+		up, err := c.UploadPart(context.Background(), &s3.UploadPartInput{Bucket: aws.String(bucket), Key: aws.String(key), UploadId: upload, PartNumber: aws.Int32(int32(n + 1)), //nolint:gosec // test: the value is small and known
 			Body: bytes.NewReader(body[n*sz : min((n+1)*sz, len(body))])})
 		t.Logf("part %d: %v after %v", n+1, err, time.Since(t0).Round(time.Millisecond))
 		if err != nil {
 			return err
 		}
-		*done = append(*done, types.CompletedPart{ETag: up.ETag, PartNumber: aws.Int32(int32(n + 1))})
+		*done = append(*done, types.CompletedPart{ETag: up.ETag, PartNumber: aws.Int32(int32(n + 1))}) //nolint:gosec // test: the value is small and known
 	}
 	return nil
 }
@@ -68,7 +68,7 @@ func readBack(t *testing.T, c *s3.Client, bucket, key string) []byte {
 		t.Fatalf("get %s/%s: %v", bucket, key, err)
 	}
 	d, _ := io.ReadAll(g.Body)
-	g.Body.Close()
+	_ = g.Body.Close()
 	return d
 }
 
@@ -137,7 +137,7 @@ func TestRealS3NodeAwayAsStore(t *testing.T) {
 	seaweedDown(t)
 	if g, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("weed"), Key: aws.String("big")}); err == nil {
 		_, rerr := io.Copy(io.Discard, g.Body)
-		g.Body.Close()
+		_ = g.Body.Close()
 		if rerr == nil {
 			t.Fatal("a read was whole while the node is away")
 		}
@@ -204,7 +204,7 @@ func TestRealS3NodeAwayAsMirrorNode(t *testing.T) {
 	}
 	seaweedUp(t, m)
 	w := r.worker("w7", func(cf *maint.Config) { cf.RetryBase = time.Second })
-	w.Lease(ctx, "repair")
+	_, _ = w.Lease(ctx, "repair")
 	for i := 0; i < 15 && r.dbCount("storage_repair") > 0; i++ {
 		w.Pass(ctx)
 		time.Sleep(1500 * time.Millisecond)
@@ -216,7 +216,7 @@ func TestRealS3NodeAwayAsMirrorNode(t *testing.T) {
 		t.Fatal("the repair put nothing on the node that was away")
 	}
 	// the repaired node alone must hold everything
-	if out, err := exec.Command("docker", "stop", "-t", "1", dav.name).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "stop", "-t", "1", dav.name).CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		t.Fatalf("stop the other node: %v %s", err, out)
 	}
 	if !bytes.Equal(readBack(t, c, "mix", "big"), body) || len(readBack(t, c, "mix", "small")) != 1<<20 {
@@ -240,10 +240,10 @@ func TestRealSilentNodes(t *testing.T) {
 	}
 	c := r.s3ClientTries("001", secret1, 1)
 	ctx := context.Background()
-	if out, err := exec.Command("docker", "pause", silent.name).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "pause", silent.name).CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		t.Fatalf("docker pause: %v %s", err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "unpause", silent.name).Run() })
+	t.Cleanup(func() { _ = exec.Command("docker", "unpause", silent.name).Run() }) //nolint:gosec // test: the program and its arguments are fixed by the test
 	for name := range kinds {
 		t0 := time.Now()
 		small := pattern(3<<20 + 5)
@@ -267,11 +267,11 @@ func TestRealSilentNodes(t *testing.T) {
 		t.Fatal("no copy for the silent node was queued")
 	}
 	// the node comes back: the store opens its nodes again (the SFTP one was not opened at all) and the repair gives it every block
-	if out, err := exec.Command("docker", "unpause", silent.name).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "unpause", silent.name).CombinedOutput(); err != nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 		t.Fatalf("docker unpause: %v %s", err, out)
 	}
 	w := r.worker("w8", func(c *maint.Config) { c.RetryBase = time.Second })
-	w.Lease(ctx, "repair")
+	_, _ = w.Lease(ctx, "repair")
 	for i := 0; i < 30 && r.dbCount("storage_repair") > 0; i++ {
 		_, _ = c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String("sftp"), Key: aws.String("small")}) // a call that finds the time to open the nodes again passed
 		w.Pass(ctx)
@@ -300,7 +300,7 @@ func startSlowProxy(t *testing.T, target string) *slowProxy {
 		t.Fatal(err)
 	}
 	p := &slowProxy{ln: ln}
-	t.Cleanup(func() { ln.Close() })
+	t.Cleanup(func() { _ = ln.Close() })
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -309,7 +309,7 @@ func startSlowProxy(t *testing.T, target string) *slowProxy {
 			}
 			up, err := net.Dial("tcp", target)
 			if err != nil {
-				c.Close()
+				_ = c.Close()
 				continue
 			}
 			if tc, ok := c.(*net.TCPConn); ok {
@@ -325,8 +325,8 @@ func startSlowProxy(t *testing.T, target string) *slowProxy {
 func (p *slowProxy) port() int { return p.ln.Addr().(*net.TCPAddr).Port }
 
 func (p *slowProxy) pipe(dst, src net.Conn) {
-	defer dst.Close()
-	defer src.Close()
+	defer func() { _ = dst.Close() }()
+	defer func() { _ = src.Close() }()
 	buf := make([]byte, 16<<10)
 	for {
 		n, err := src.Read(buf)

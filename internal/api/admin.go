@@ -88,7 +88,6 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 	if !s.adminOK(w, r) {
 		return
 	}
-	ctx := r.Context()
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/admin/stores"), "/")
 	name, action := rest, ""
 	if i := strings.IndexByte(rest, ':'); i >= 0 {
@@ -99,34 +98,7 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 			problem(w, 405, "method_not_allowed", "GET")
 			return
 		}
-		list, err := s.Reg.List(ctx)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		items := []map[string]any{}
-		for _, e := range list {
-			n, _ := s.Reg.ObjectCount(ctx, e.Name)
-			nodes := []string{}
-			for _, sp := range e.Cfg.Specs(store.Secrets{}) {
-				nodes = append(nodes, sp.ID())
-			}
-			acks := e.Cfg.MinAcks
-			if acks <= 0 {
-				acks = len(nodes)
-			}
-			pend := int64(0)
-			if rows, err := s.DB.Query(ctx, rq.S("SELECT count(*) FROM storage_repair WHERE store = ?", e.Name)); err == nil && len(rows) == 1 {
-				pend = rq.Int(rows[0][0])
-			}
-			var enc any
-			if e.Cfg.Encrypt != nil {
-				enc = map[string]any{"key_id": e.Cfg.Encrypt.KeyID}
-			}
-			items = append(items, map[string]any{"encryption": enc, "name": e.Name, "kind": e.Cfg.Kind, "default": e.Default, "endpoint": e.Cfg.Endpoint, "region": e.Cfg.Region,
-				"bucket": e.Cfg.Bucket, "access_key_id": e.Cfg.KeyID, "nodes": nodes, "min_acks": acks, "soft_delete_seconds": e.Cfg.SoftDeleteSeconds, "dedup": e.Cfg.Dedup, "objects": n, "space_url": e.Cfg.SpaceURL, "repair_pending": pend})
-		}
-		writeJSON(w, 200, map[string]any{"stores": items})
+		s.adminList(w, r)
 		return
 	}
 	switch action {
@@ -136,103 +108,159 @@ func (s *Server) admin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.adminUsage(w, r, name)
-		return
 	case ":check":
 		if r.Method != http.MethodPost {
 			problem(w, 405, "method_not_allowed", "POST")
 			return
 		}
-		m, err := s.Reg.Load(ctx, name)
-		if err != nil {
-			if err == store.ErrNoSuchStore || err == store.ErrNotConfigured {
-				problem(w, map[bool]int{true: 404, false: 409}[err == store.ErrNoSuchStore], err.Error(), "the store is not ready: "+err.Error())
-				return
-			}
-			s.fail(w, err)
-			return
-		}
-		bad, warnings := m.Check(ctx)
-		if bad != "" {
-			problem(w, 502, "storage_unreachable", bad)
-			return
-		}
-		list, _ := s.Reg.List(ctx)
-		kind := ""
-		for _, e := range list {
-			if e.Name == name {
-				kind = e.Cfg.Kind
-			}
-		}
-		out := map[string]any{"ok": true, "name": name, "kind": kind}
-		if len(warnings) > 0 {
-			out["warnings"] = warnings
-		}
-		writeJSON(w, 200, out)
-		return
+		s.adminCheck(w, r, name)
 	case ":reconcile":
 		if r.Method != http.MethodPost {
 			problem(w, 405, "method_not_allowed", "POST")
 			return
 		}
-		minAge := 24 * time.Hour
-		if v := r.URL.Query().Get("min_age"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 0 {
-				problem(w, 400, "invalid_request", "min_age is a number of seconds")
-				return
-			}
-			minAge = time.Duration(n) * time.Second
-		}
-		rep, err := maint.New(maint.Config{Now: s.cfg.Now}, s.DB, s.Reg).Reconcile(ctx, name, r.URL.Query().Has("apply"), minAge)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		writeJSON(w, 200, rep)
-		return
+		s.adminReconcile(w, r, name)
 	case ":default":
 		if r.Method != http.MethodPost {
 			problem(w, 405, "method_not_allowed", "POST")
 			return
 		}
-		ok, err := s.Reg.SetDefault(ctx, name)
-		if err != nil {
-			s.fail(w, err)
-			return
-		}
-		if !ok {
-			problem(w, 404, "no_such_store", "no such store: "+name)
-			return
-		}
-		writeJSON(w, 200, map[string]any{"name": name, "default": true})
-		return
+		s.adminDefault(w, r, name)
 	case "":
+		s.adminStore(w, r, name)
 	default:
 		problem(w, 404, "not_found", "no such action")
+	}
+}
+
+// adminList answers GET /v1/admin/stores: every store, with what the operator wants to see of it.
+func (s *Server) adminList(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	list, err := s.Reg.List(ctx)
+	if err != nil {
+		s.fail(w, err)
 		return
 	}
-	if r.Method == http.MethodDelete {
-		why, err := s.Reg.Forget(ctx, name, r.URL.Query().Has("force"))
-		if err != nil {
-			s.fail(w, err)
+	items := []map[string]any{}
+	for _, e := range list {
+		n, _ := s.Reg.ObjectCount(ctx, e.Name)
+		nodes := []string{}
+		for _, sp := range e.Cfg.Specs(store.Secrets{}) {
+			nodes = append(nodes, sp.ID())
+		}
+		acks := e.Cfg.MinAcks
+		if acks <= 0 {
+			acks = len(nodes)
+		}
+		pend := int64(0)
+		if rows, err := s.DB.Query(ctx, rq.S("SELECT count(*) FROM storage_repair WHERE store = ?", e.Name)); err == nil && len(rows) == 1 {
+			pend = rq.Int(rows[0][0])
+		}
+		var enc any
+		if e.Cfg.Encrypt != nil {
+			enc = map[string]any{"key_id": e.Cfg.Encrypt.KeyID}
+		}
+		items = append(items, map[string]any{"encryption": enc, "name": e.Name, "kind": e.Cfg.Kind, "default": e.Default, "endpoint": e.Cfg.Endpoint, "region": e.Cfg.Region,
+			"bucket": e.Cfg.Bucket, "access_key_id": e.Cfg.KeyID, "nodes": nodes, "min_acks": acks, "soft_delete_seconds": e.Cfg.SoftDeleteSeconds, "dedup": e.Cfg.Dedup, "objects": n, "space_url": e.Cfg.SpaceURL, "repair_pending": pend})
+	}
+	writeJSON(w, 200, map[string]any{"stores": items})
+}
+
+// adminCheck answers POST :check: the store is opened and tried.
+func (s *Server) adminCheck(w http.ResponseWriter, r *http.Request, name string) {
+	ctx := r.Context()
+	m, err := s.Reg.Load(ctx, name)
+	if err != nil {
+		if err == store.ErrNoSuchStore || err == store.ErrNotConfigured {
+			problem(w, map[bool]int{true: 404, false: 409}[err == store.ErrNoSuchStore], err.Error(), "the store is not ready: "+err.Error())
 			return
 		}
-		if why != "" {
-			if why == "no such store" {
-				problem(w, 404, "no_such_store", why)
-			} else {
-				problem(w, 409, "store_in_use", why)
-			}
-			return
-		}
-		writeJSON(w, 200, map[string]any{"deleted": true, "name": name})
+		s.fail(w, err)
 		return
 	}
-	// POST does what PUT does, for the registration scripts of the chart, which have only busybox `wget` (it cannot PUT)
-	if r.Method != http.MethodPut && r.Method != http.MethodPost {
+	bad, warnings := m.Check(ctx)
+	if bad != "" {
+		problem(w, 502, "storage_unreachable", bad)
+		return
+	}
+	list, _ := s.Reg.List(ctx)
+	kind := ""
+	for _, e := range list {
+		if e.Name == name {
+			kind = e.Cfg.Kind
+		}
+	}
+	out := map[string]any{"ok": true, "name": name, "kind": kind}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	writeJSON(w, 200, out)
+}
+
+// adminReconcile answers POST :reconcile.
+func (s *Server) adminReconcile(w http.ResponseWriter, r *http.Request, name string) {
+	minAge := 24 * time.Hour
+	if v := r.URL.Query().Get("min_age"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			problem(w, 400, "invalid_request", "min_age is a number of seconds")
+			return
+		}
+		minAge = time.Duration(n) * time.Second
+	}
+	rep, err := maint.New(maint.Config{Now: s.cfg.Now}, s.DB, s.Reg).Reconcile(r.Context(), name, r.URL.Query().Has("apply"), minAge)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, 200, rep)
+}
+
+// adminDefault answers POST :default.
+func (s *Server) adminDefault(w http.ResponseWriter, r *http.Request, name string) {
+	ok, err := s.Reg.SetDefault(r.Context(), name)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if !ok {
+		problem(w, 404, "no_such_store", "no such store: "+name)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"name": name, "default": true})
+}
+
+// adminStore answers what is done to a store itself: DELETE forgets it, PUT registers it (POST does what PUT does, for the registration scripts of the chart, which have only busybox `wget`: it cannot PUT).
+func (s *Server) adminStore(w http.ResponseWriter, r *http.Request, name string) {
+	switch r.Method {
+	case http.MethodDelete:
+		s.adminForget(w, r, name)
+	case http.MethodPut, http.MethodPost:
+		s.adminSave(w, r, name)
+	default:
 		problem(w, 405, "method_not_allowed", "GET, PUT, DELETE, or POST :check / :default")
+	}
+}
+
+func (s *Server) adminForget(w http.ResponseWriter, r *http.Request, name string) {
+	why, err := s.Reg.Forget(r.Context(), name, r.URL.Query().Has("force"))
+	if err != nil {
+		s.fail(w, err)
 		return
 	}
+	if why != "" {
+		if why == "no such store" {
+			problem(w, 404, "no_such_store", why)
+		} else {
+			problem(w, 409, "store_in_use", why)
+		}
+		return
+	}
+	writeJSON(w, 200, map[string]any{"deleted": true, "name": name})
+}
+
+func (s *Server) adminSave(w http.ResponseWriter, r *http.Request, name string) {
+	ctx := r.Context()
 	data, err := io.ReadAll(io.LimitReader(r.Body, smallBody+1))
 	var body storeBody
 	if err != nil || len(data) > smallBody || json.Unmarshal(data, &body) != nil {

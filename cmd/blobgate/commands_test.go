@@ -70,7 +70,7 @@ func TestValidateCommand(t *testing.T) {
 	// a node that cannot be written
 	ro := filepath.Join(dir, "ro")
 	_ = os.Mkdir(ro, 0o500)
-	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o750) }) //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 	if out, code := capture(t, func() int { return validate([]string{":local:" + ro}) }); code != 1 || !strings.Contains(out, "FAIL") || !strings.Contains(out, "cannot be used") {
 		t.Fatalf("a node that cannot be written: %d %s", code, out)
 	}

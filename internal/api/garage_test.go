@@ -24,7 +24,7 @@ type garage struct {
 
 func (g *garage) cli(args ...string) string {
 	g.t.Helper()
-	out, err := exec.Command("docker", append([]string{"exec", g.name, "/garage"}, args...)...).CombinedOutput()
+	out, err := exec.Command("docker", append([]string{"exec", g.name, "/garage"}, args...)...).CombinedOutput() //nolint:gosec // test: the program and its arguments are fixed by the test
 	if err != nil {
 		g.t.Fatalf("garage %v: %v %s", args, err, out)
 	}
@@ -38,10 +38,10 @@ func startGarage(t *testing.T) *garage {
 	g := &garage{t: t, name: "blobgate-test-garage", s3P: freePort(t), adminP: freePort(t), bucket: "blobgate-test"}
 	dir := t.TempDir()
 	for _, d := range []string{"meta", "data"} {
-		if err := os.Mkdir(filepath.Join(dir, d), 0o777); err != nil {
+		if err := os.Mkdir(filepath.Join(dir, d), 0o777); err != nil { //nolint:gosec // test: a read-only directory is the point of the test
 			t.Fatal(err)
 		}
-		_ = os.Chmod(filepath.Join(dir, d), 0o777)
+		_ = os.Chmod(filepath.Join(dir, d), 0o777) //nolint:gosec // test: a read-only directory is the point of the test
 	}
 	conf := filepath.Join(dir, "garage.toml")
 	toml := `metadata_dir = "/meta"
@@ -56,20 +56,20 @@ api_bind_addr = "0.0.0.0:3900"
 [admin]
 api_bind_addr = "0.0.0.0:3903"
 `
-	if err := os.WriteFile(conf, []byte(toml), 0o644); err != nil {
+	if err := os.WriteFile(conf, []byte(toml), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_ = exec.Command("docker", "rm", "-f", g.name).Run()
-	out, err := exec.Command("docker", "run", "-d", "--name", g.name, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-p", fmt.Sprintf("127.0.0.1:%d:3900", g.s3P), "-p", fmt.Sprintf("127.0.0.1:%d:3903", g.adminP),
+	_ = exec.Command("docker", "rm", "-f", g.name).Run()                                                                                                                                                                         //nolint:gosec // test: the program and its arguments are fixed by the test
+	out, err := exec.Command("docker", "run", "-d", "--name", g.name, "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()), "-p", fmt.Sprintf("127.0.0.1:%d:3900", g.s3P), "-p", fmt.Sprintf("127.0.0.1:%d:3903", g.adminP), //nolint:gosec // test: the program and its arguments are fixed by the test
 		"-v", conf+":/etc/garage.toml", "-v", filepath.Join(dir, "meta")+":/meta", "-v", filepath.Join(dir, "data")+":/data", "dxflrs/garage:v2.4.1").CombinedOutput()
 	if err != nil {
 		t.Skipf("docker could not start garage: %v %s", err, out)
 	}
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", g.name).Run() })
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", g.name).Run() }) //nolint:gosec // test: the program and its arguments are fixed by the test
 	var id string
 	for i := 0; i < 40 && id == ""; i++ {
 		time.Sleep(500 * time.Millisecond)
-		if o, err := exec.Command("docker", "exec", g.name, "/garage", "node", "id").CombinedOutput(); err == nil {
+		if o, err := exec.Command("docker", "exec", g.name, "/garage", "node", "id").CombinedOutput(); err == nil { //nolint:gosec // test: the program and its arguments are fixed by the test
 			id = regexp.MustCompile(`(?m)^[0-9a-f]{64}`).FindString(string(o))
 		}
 	}

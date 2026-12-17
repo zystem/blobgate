@@ -474,7 +474,7 @@ func (w *Worker) checkBlocks(ctx context.Context, m *store.Mirror, st, key, gen 
 			if n.Verify(ctx, rel, size, layout.Digest(sha), w.cfg.Deep) == nil {
 				continue
 			}
-			w.queueCopy(ctx, st, layout.BlockKey(key, gen, i)+layout.Suffix(sha), n.ID)
+			_ = w.queueCopy(ctx, st, layout.BlockKey(key, gen, i)+layout.Suffix(sha), n.ID)
 			made++
 		}
 		if w.cfg.Deep && w.cfg.DeepBytesPS > 0 {

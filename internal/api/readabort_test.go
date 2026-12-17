@@ -83,7 +83,7 @@ func TestReaderThatLeavesOrStalls(t *testing.T) {
 			t.Fatal(err)
 		}
 		cancel()
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	goroutinesSettle(t, was)
 	slotsFree(t, r)
@@ -98,7 +98,7 @@ func TestReaderThatLeavesOrStalls(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		resp := r.open(context.Background(), "k/big")
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		d, err := io.ReadAll(resp.Body)
 		if err == nil && !bytes.Equal(d, body) {
 			err = errors.New("the other reader got other bytes")
@@ -114,7 +114,7 @@ func TestReaderThatLeavesOrStalls(t *testing.T) {
 		t.Fatal("a stalled reader stops the others (it holds the slot of reads)")
 	}
 	cancel()
-	slow.Body.Close()
+	_ = slow.Body.Close()
 	goroutinesSettle(t, was)
 }
 
@@ -140,19 +140,19 @@ func TestCutInTheMiddleOfAnObject(t *testing.T) {
 	good, _ := os.ReadFile(third(0))
 	readAll := func() ([]byte, int64, error) {
 		resp := r.open(context.Background(), "k/big")
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		d, err := io.ReadAll(resp.Body)
 		return d, resp.ContentLength, err
 	}
 	// node 1 alone is damaged: the whole object, no cut
-	if err := os.WriteFile(third(0), good[:len(good)/2], 0o644); err != nil {
+	if err := os.WriteFile(third(0), good[:len(good)/2], 0o600); err != nil { //nolint:gosec // test: the path is made by the test
 		t.Fatal(err)
 	}
 	if d, _, err := readAll(); err != nil || !bytes.Equal(d, body) {
 		t.Fatalf("with one good copy: %v, %d bytes", err, len(d))
 	}
 	// both are damaged: the first two blocks come, then the cut
-	if err := os.WriteFile(third(1), good[:len(good)/3], 0o644); err != nil {
+	if err := os.WriteFile(third(1), good[:len(good)/3], 0o600); err != nil { //nolint:gosec // test: the path is made by the test
 		t.Fatal(err)
 	}
 	d, cl, err := readAll()

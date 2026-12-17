@@ -30,7 +30,7 @@ func (r *rig) dedupStore(mode string, soft int, key string) {
 // sweepSets is what the worker does at its next pass.
 func (r *rig) sweepSets() int {
 	w := r.worker("sets", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	return w.SetPass(context.Background())
 }
 
@@ -176,7 +176,7 @@ func TestSealedBlocksAreKeptOnce(t *testing.T) {
 		t.Fatalf("sealed: %v", files(r.nodes[0]))
 	}
 	f := files(r.nodes[0])[0]
-	raw, _ := os.ReadFile(filepath.Join(r.nodes[0], f))
+	raw, _ := os.ReadFile(filepath.Join(r.nodes[0], f)) //nolint:gosec // test: the path is made by the test
 	if bytes.Contains(raw, []byte("secret layer")) || len(raw) != len(body)+33 {
 		t.Fatalf("the block on the node is not sealed (%d bytes)", len(raw))
 	}
@@ -198,9 +198,9 @@ func TestSealedBlocksAreKeptOnce(t *testing.T) {
 	r.refsAreTheRows()
 	// a node that lost its disk: the check finds the block of the set, the repair writes it, and a read from that node alone works
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	_ = os.RemoveAll(r.nodes[1])
-	_ = os.Mkdir(r.nodes[1], 0o755)
+	_ = os.Mkdir(r.nodes[1], 0o750)
 	if made := w.CheckPass(context.Background()); made != 2 {
 		t.Fatalf("the check made %d tasks for two sets", made)
 	}
@@ -209,7 +209,7 @@ func TestSealedBlocksAreKeptOnce(t *testing.T) {
 		t.Fatalf("not repaired: %v", files(r.nodes[1]))
 	}
 	_ = os.RemoveAll(r.nodes[0])
-	_ = os.Mkdir(r.nodes[0], 0o755)
+	_ = os.Mkdir(r.nodes[0], 0o750)
 	if code, d := r.get("l/1", 0, len(body)-1); code != 206 || !bytes.Equal(d, body) {
 		t.Fatal("read from the repaired node")
 	}
@@ -257,7 +257,7 @@ func TestTrashHoldsTheReference(t *testing.T) {
 		t.Fatal("restore")
 	}
 	later := r.worker("w", func(c *maint.Config) { c.Now = func() time.Time { return time.Now().Add(5 * time.Minute) } })
-	later.Lease(context.Background(), "repair")
+	_, _ = later.Lease(context.Background(), "repair")
 	later.Pass(context.Background()) // b's time is over; a is not in the trash
 	r.refsAreTheRows()
 	if r.count("storage_objects") != 1 || len(files(r.nodes[0])) != 1 {
@@ -280,7 +280,7 @@ func TestDedupAndCrash(t *testing.T) {
 		c.die(point, func() { c.put("b-"+point, body) })
 	}
 	w := c.worker("after", func(cfg *maint.Config) { cfg.Now = func() time.Time { return time.Now().Add(48 * time.Hour) } })
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	w.Pass(context.Background())
 	w.Pass(context.Background())
 	c.refsAreTheRows()

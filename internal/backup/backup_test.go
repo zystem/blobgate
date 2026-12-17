@@ -42,7 +42,7 @@ func post(t *testing.T, url, path string, body any) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 200 || strings.Contains(string(data), `"error"`) {
 		t.Fatalf("%s: %d %s", path, resp.StatusCode, data)
@@ -143,7 +143,7 @@ func TestBackupAndRestoreIntoAnEmptyDatabase(t *testing.T) {
 	}
 	// the sealed blocks do not show the data
 	for _, f := range files(r.nodes[0]) {
-		data, _ := os.ReadFile(filepath.Join(r.nodes[0], f))
+		data, _ := os.ReadFile(filepath.Join(r.nodes[0], f)) //nolint:gosec // test: the path is made by the test
 		if bytes.Contains(data, []byte("SQLite format")) {
 			t.Fatalf("%s is not sealed", f)
 		}
@@ -192,9 +192,9 @@ func TestRestoreChecksEveryBlock(t *testing.T) {
 	}
 	damage := func(node, rel string) {
 		p := filepath.Join(r.nodes[node[0]-'0'], rel)
-		data, _ := os.ReadFile(p)
+		data, _ := os.ReadFile(p) //nolint:gosec // test: the path is made by the test
 		data[len(data)/2] ^= 0xff
-		_ = os.WriteFile(p, data, 0o644)
+		_ = os.WriteFile(p, data, 0o600) //nolint:gosec // test: the path is made by the test
 	}
 	r.nodes = [2]string{r.nodes[0], r.nodes[1]}
 	damage("0", blocks[len(blocks)-1])
@@ -261,8 +261,8 @@ func TestPruneAndCutOffBackups(t *testing.T) {
 	}
 	// a backup cut off, three days old: the blocks are there, the manifest is not
 	cut := "20260101T000000Z-aaaaaa"
-	_ = os.MkdirAll(filepath.Join(r.nodes[0], "_backup", Set, cut), 0o755)
-	_ = os.WriteFile(filepath.Join(r.nodes[0], "_backup", Set, cut, "0"), []byte("x"), 0o644)
+	_ = os.MkdirAll(filepath.Join(r.nodes[0], "_backup", Set, cut), 0o750)
+	_ = os.WriteFile(filepath.Join(r.nodes[0], "_backup", Set, cut, "0"), []byte("x"), 0o600)
 	m, _ := r.cfg.mirror(context.Background())
 	Prune(context.Background(), r.cfg, m)
 	if _, err := os.Stat(filepath.Join(r.nodes[0], "_backup", Set, cut)); err == nil {
@@ -303,9 +303,9 @@ func TestDamagedNewestBackup(t *testing.T) {
 	// the newest is damaged on both nodes
 	for _, n := range r.nodes {
 		p := filepath.Join(n, "_backup", Set, second.ID, "0")
-		data, _ := os.ReadFile(p)
+		data, _ := os.ReadFile(p) //nolint:gosec // test: the path is made by the test
 		data[len(data)/2] ^= 0xff
-		_ = os.WriteFile(p, data, 0o644)
+		_ = os.WriteFile(p, data, 0o600) //nolint:gosec // test: the path is made by the test
 	}
 	all, err := VerifyAll(context.Background(), r.cfg)
 	if err != nil || len(all) != 2 || all[0].Err == nil || all[1].Err != nil || all[0].Manifest.ID != second.ID {
@@ -336,9 +336,9 @@ func TestDamagedNewestBackup(t *testing.T) {
 	wipe(t, r.url)
 	for _, n := range r.nodes {
 		p := filepath.Join(n, "_backup", Set, first.ID, "0")
-		data, _ := os.ReadFile(p)
+		data, _ := os.ReadFile(p) //nolint:gosec // test: the path is made by the test
 		data[len(data)/2] ^= 0xff
-		_ = os.WriteFile(p, data, 0o644)
+		_ = os.WriteFile(p, data, 0o600) //nolint:gosec // test: the path is made by the test
 	}
 	if _, err := RestoreWith(context.Background(), r.cfg, Options{Fallback: true}); err == nil || !strings.Contains(err.Error(), "untouched") {
 		t.Fatalf("%v", err)

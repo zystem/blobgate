@@ -159,7 +159,7 @@ func TestValidateReportsWhatFails(t *testing.T) {
 	dir := t.TempDir()
 	ro := filepath.Join(dir, "ro")
 	_ = os.Mkdir(ro, 0o500)
-	t.Cleanup(func() { _ = os.Chmod(ro, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(ro, 0o750) }) //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 	spec := NodeSpec{Backend: "local", Path: ro}
 	f, err := spec.Open(context.Background())
 	if err != nil {

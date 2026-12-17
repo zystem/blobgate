@@ -49,7 +49,7 @@ const (
 // used. The packages of tests run side by side and each has its own stretch: here 20000..22999.
 var (
 	portMu sync.Mutex
-	portAt = mrand.IntN(3000)
+	portAt = mrand.IntN(3000) //nolint:gosec // test: a random port to avoid a clash, not a secret
 )
 
 func freePort(t *testing.T) int {
@@ -60,7 +60,7 @@ func freePort(t *testing.T) int {
 		portAt++
 		p := 20000 + portAt%3000
 		if l, err := net.Listen("tcp", fmt.Sprintf(":%d", p)); err == nil {
-			l.Close()
+			_ = l.Close()
 			return p
 		}
 	}
@@ -92,7 +92,7 @@ func binary(t *testing.T) string {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(dir, "blobgate")
-	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd := exec.Command("go", "build", "-o", bin, ".") //nolint:gosec // test: the program and its arguments are fixed by the test
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v %s", err, out)
@@ -110,7 +110,7 @@ type proc struct {
 func startModule(t *testing.T, rqURL string, env ...string) *proc {
 	t.Helper()
 	p := &proc{port: freePort(t), log: &bytes.Buffer{}}
-	p.cmd = exec.Command(binary(t))
+	p.cmd = exec.Command(binary(t)) //nolint:gosec // test: the program and its arguments are fixed by the test
 	p.cmd.Env = append(os.Environ(), "BLOBGATE_RQLITE_URL="+rqURL, fmt.Sprintf("BLOBGATE_PORT=%d", p.port), "BLOBGATE_SHIM_PORT=0",
 		"BLOBGATE_TENANTS=001="+secret, "BLOBGATE_ADMIN_TOKEN="+adminT, "BLOBGATE_SEAL_KEY=a-seal-key-for-the-process-test")
 	p.cmd.Env = append(p.cmd.Env, env...)
@@ -121,7 +121,7 @@ func startModule(t *testing.T, rqURL string, env ...string) *proc {
 	t.Cleanup(func() { _ = p.cmd.Process.Kill(); _ = p.cmd.Wait() })
 	for i := 0; i < 100; i++ {
 		if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/readyz", p.port)); err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode == 200 {
 				return p
 			}
@@ -158,7 +158,7 @@ func (p *proc) call(method, path, query string, hdr map[string]string, body []by
 	if err != nil {
 		return 0, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, data
 }
@@ -177,7 +177,7 @@ func (p *proc) register(t *testing.T, nodes ...string) {
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("register: %v %v", err, resp)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 }
 
 // registerDedup is register with the setting dedup.
@@ -193,7 +193,7 @@ func (p *proc) registerDedup(t *testing.T, mode string, nodes ...string) {
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("register: %v %v", err, resp)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 }
 
 func files(dir string) []string {
@@ -217,7 +217,7 @@ func slowPut(t *testing.T, p *proc, key string, size, sent int) net.Conn {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fmt.Fprintf(conn, "PUT %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nX-Blobgate-Tenant: 001\r\nX-Content-SHA256: %s\r\nContent-Length: %d\r\n\r\n",
+	_, _ = fmt.Fprintf(conn, "PUT %s HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\r\nX-Blobgate-Tenant: 001\r\nX-Content-SHA256: %s\r\nContent-Length: %d\r\n\r\n",
 		target, auth.SignTarget(secret, "001", "PUT", target, time.Now().Unix()), sha(body), size)
 	if _, err := conn.Write(body[:sent]); err != nil {
 		t.Fatal(err)
@@ -257,8 +257,8 @@ func TestKillNineInTheMiddleOfAWrite(t *testing.T) {
 	// two writers in the middle of a block of 8 MiB: a new key and a replacement of `keep`
 	c1 := slowPut(t, p, "acme/new", 8<<20, 3<<20)
 	c2 := slowPut(t, p, "acme/keep", 8<<20, 3<<20)
-	defer c1.Close()
-	defer c2.Close()
+	defer func() { _ = c1.Close() }()
+	defer func() { _ = c2.Close() }()
 	waitFor(t, "the partial blocks of the writers on the nodes", 10*time.Second, func() bool { return len(files(n1)) >= 3 })
 	p.kill9(t)
 	if len(files(n1)) < 3 {
@@ -311,16 +311,16 @@ func TestTheReplicaThatTakesOver(t *testing.T) {
 		t.Fatal("the lease changed hands while its holder was alive")
 	}
 	// a write that one node misses: it is queued, and the replica that holds the lease will not be there to do it
-	if err := os.Chmod(n2, 0o500); err != nil {
+	if err := os.Chmod(n2, 0o500); err != nil { //nolint:gosec // test: a read-only directory is the point of the test
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(n2, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(n2, 0o750) }) //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 	body := bytes.Repeat([]byte("r"), 5000)
 	if code, d := a.call("PUT", "/v1/stores/main/objects/acme/r", "", map[string]string{"X-Content-SHA256": sha(body)}, body); code != 200 {
 		t.Fatalf("put with a node down: %d %s", code, d)
 	}
 	a.kill9(t)
-	if err := os.Chmod(n2, 0o755); err != nil {
+	if err := os.Chmod(n2, 0o750); err != nil { //nolint:gosec // test: the mode of a directory that the test makes read-only and then restores
 		t.Fatal(err)
 	}
 	waitFor(t, "the other replica holds the lease", 30*time.Second, func() bool { h := holder(); return h != "" && h != first })
@@ -360,7 +360,7 @@ func TestSecretsFromFilesAndTLS(t *testing.T) {
 
 	p := &proc{port: freePort(t), log: &bytes.Buffer{}}
 	s3Port := freePort(t)
-	p.cmd = exec.Command(binary(t))
+	p.cmd = exec.Command(binary(t)) //nolint:gosec // test: the program and its arguments are fixed by the test
 	p.cmd.Env = append(os.Environ(), "BLOBGATE_RQLITE_URL="+rqURL, fmt.Sprintf("BLOBGATE_PORT=%d", p.port), "BLOBGATE_SHIM_PORT=0", fmt.Sprintf("BLOBGATE_S3_PORT=%d", s3Port),
 		"BLOBGATE_TENANTS=", "BLOBGATE_TENANTS_FILE="+put("shards", "001="+secret),
 		"BLOBGATE_ADMIN_TOKEN=", "BLOBGATE_ADMIN_TOKEN_FILE="+put("admin", adminT),
@@ -377,11 +377,11 @@ func TestSecretsFromFilesAndTLS(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return resp.StatusCode == 200
 	})
 	if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/readyz", p.port)); err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode == 200 {
 			t.Fatal("plain http was answered on a TLS port")
 		}
@@ -399,7 +399,7 @@ func TestSecretsFromFilesAndTLS(t *testing.T) {
 		t.Fatalf("a signed call to the S3 door over https: %v", err)
 	}
 	if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/healthz", s3Port)); err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode == 200 {
 			t.Fatal("plain http was answered on the TLS port of the S3 door")
 		}
@@ -414,7 +414,7 @@ func TestSecretsFromFilesAndTLS(t *testing.T) {
 		t.Fatalf("admin with the token of the file: %v %v", err, resp)
 	}
 	// both the value and the file: refused at start, with words
-	bad := exec.Command(binary(t))
+	bad := exec.Command(binary(t)) //nolint:gosec // test: the program and its arguments are fixed by the test
 	bad.Env = append(os.Environ(), "BLOBGATE_RQLITE_URL="+rqURL, "BLOBGATE_TENANTS=001="+secret, "BLOBGATE_SEAL_KEY=a-seal-key-for-the-file-test", "BLOBGATE_ADMIN_TOKEN=an-admin-token-for-the-test", "BLOBGATE_ADMIN_TOKEN_FILE="+put("admin2", adminT))
 	if out, err := bad.CombinedOutput(); err == nil || !strings.Contains(string(out), "both set") {
 		t.Fatalf("a value and a file together: %v %s", err, out)
@@ -425,7 +425,7 @@ func TestSecretsFromFilesAndTLS(t *testing.T) {
 func TestOldNamesOfTheSettings(t *testing.T) {
 	rqURL := startRqlite(t)
 	p := &proc{port: freePort(t), log: &bytes.Buffer{}}
-	p.cmd = exec.Command(binary(t))
+	p.cmd = exec.Command(binary(t)) //nolint:gosec // test: the program and its arguments are fixed by the test
 	p.cmd.Env = append(os.Environ(), "CINIM_RQLITE_URL="+rqURL, fmt.Sprintf("CINIM_STORAGE_PORT=%d", p.port), "CINIM_STORAGE_SHIM_PORT=0",
 		"CINIM_STORAGE_SHARDS=001="+secret, "CINIM_STORAGE_ADMIN_TOKEN="+adminT, "CINIM_STORAGE_SEAL_KEY=a-seal-key-for-the-old-names")
 	p.cmd.Stdout, p.cmd.Stderr = p.log, p.log
@@ -438,7 +438,7 @@ func TestOldNamesOfTheSettings(t *testing.T) {
 		if err != nil {
 			return false
 		}
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return resp.StatusCode == 200
 	})
 	req, _ := http.NewRequest("GET", p.url("/v1/admin/stores"), nil)
@@ -447,7 +447,7 @@ func TestOldNamesOfTheSettings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admin with the old names: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != 200 {
 		_ = p.cmd.Process.Kill() // the log is read after the program has ended: it is written by another goroutine until then
 		_ = p.cmd.Wait()

@@ -66,7 +66,7 @@ func call(method, path, query string, hdr map[string]string, body []byte) (int, 
 	times.Lock()
 	times.all = append(times.all, first)
 	times.Unlock()
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	data, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, data
 }
@@ -125,7 +125,7 @@ func queued() int {
 		fmt.Fprintln(os.Stderr, "rqlite:", err)
 		os.Exit(1)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var v struct {
 		Results []struct{ Values [][]int }
 	}

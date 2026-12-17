@@ -76,6 +76,10 @@ func TestTwoReplicasAndStatus(t *testing.T) {
 		}
 	}
 
+	replicasNodeBreaks(t, a, b, ctx, body)
+}
+
+func replicasNodeBreaks(t *testing.T, a, b *rig, ctx context.Context, body []byte) {
 	// node 2 breaks. A has probed it, B has not yet: A says it is dead after three probes, B still says ok (the page is the view of one replica), then B agrees
 	if err := os.RemoveAll(a.nodes[1]); err != nil {
 		t.Fatal(err)

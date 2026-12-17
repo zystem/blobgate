@@ -17,12 +17,12 @@ func hurtNode(t *testing.T, dir string, how func([]byte) []byte) map[string][]by
 	t.Helper()
 	was := map[string][]byte{}
 	for _, f := range files(dir) {
-		b, err := os.ReadFile(filepath.Join(dir, f))
+		b, err := os.ReadFile(filepath.Join(dir, f)) //nolint:gosec // test: the path is made by the test
 		if err != nil {
 			t.Fatal(err)
 		}
 		was[f] = b
-		if err := os.WriteFile(filepath.Join(dir, f), how(b), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, f), how(b), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,7 +49,7 @@ func TestLostBlockIsRepairedByARead(t *testing.T) {
 			}
 			was := map[string][]byte{}
 			for _, f := range files(r.nodes[0]) {
-				was[f], _ = os.ReadFile(filepath.Join(r.nodes[0], f))
+				was[f], _ = os.ReadFile(filepath.Join(r.nodes[0], f)) //nolint:gosec // test: the path is made by the test
 			}
 			for f := range was {
 				_ = os.Remove(filepath.Join(r.nodes[0], f))
@@ -61,10 +61,10 @@ func TestLostBlockIsRepairedByARead(t *testing.T) {
 				t.Fatalf("%d repair tasks after the read, want 2 (one for each block)", got)
 			}
 			w := r.worker("w1", nil)
-			w.Lease(context.Background(), "repair")
+			_, _ = w.Lease(context.Background(), "repair")
 			w.Pass(context.Background())
 			for f, b := range was {
-				if got, _ := os.ReadFile(filepath.Join(r.nodes[0], f)); !bytes.Equal(got, b) {
+				if got, _ := os.ReadFile(filepath.Join(r.nodes[0], f)); !bytes.Equal(got, b) { //nolint:gosec // test: the path is made by the test
 					t.Fatalf("%s was not put back", f)
 				}
 			}
@@ -163,10 +163,10 @@ func TestDedupSetWithADamagedNode(t *testing.T) {
 		t.Fatalf("%d tasks, want 2: the blocks of the set, once each however many objects read them", got)
 	}
 	w := r.worker("w1", nil)
-	w.Lease(context.Background(), "repair")
+	_, _ = w.Lease(context.Background(), "repair")
 	w.Pass(context.Background())
 	for f, b := range was {
-		if got, _ := os.ReadFile(filepath.Join(r.nodes[0], f)); len(got) != len(b) {
+		if got, _ := os.ReadFile(filepath.Join(r.nodes[0], f)); len(got) != len(b) { //nolint:gosec // test: the path is made by the test
 			t.Fatalf("%s is not repaired: %d bytes, was %d", f, len(got), len(b))
 		}
 	}

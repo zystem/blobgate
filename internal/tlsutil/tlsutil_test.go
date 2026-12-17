@@ -41,7 +41,7 @@ func get(t *testing.T, url string, cfg *tls.Config) error {
 	c := &http.Client{Transport: &http.Transport{TLSClientConfig: cfg}}
 	resp, err := c.Get(url)
 	if err == nil {
-		resp.Body.Close()
+		_ = resp.Body.Close()
 	}
 	return err
 }
@@ -58,9 +58,9 @@ func TestConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) }), ErrorLog: log.New(io.Discard, "", 0)}
+	srv := &http.Server{ReadHeaderTimeout: 10 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) }), ErrorLog: log.New(io.Discard, "", 0)}
 	go func() { _ = srv.Serve(tls.NewListener(ln, cfg)) }()
-	defer srv.Close()
+	defer func() { _ = srv.Close() }()
 	url := "https://" + ln.Addr().String()
 	if err := get(t, url, &tls.Config{RootCAs: pool}); err != nil {
 		t.Fatalf("a client that trusts the certificate: %v", err)
@@ -68,7 +68,7 @@ func TestConfig(t *testing.T) {
 	if err := get(t, url, &tls.Config{}); err == nil {
 		t.Fatal("a client that does not trust the certificate was served")
 	}
-	if err := get(t, url, &tls.Config{RootCAs: pool, MaxVersion: tls.VersionTLS11}); err == nil {
+	if err := get(t, url, &tls.Config{RootCAs: pool, MaxVersion: tls.VersionTLS11}); err == nil { //nolint:gosec // test: an old TLS version is the point of the test
 		t.Fatal("TLS 1.1 was served")
 	}
 	// the certificate is replaced on disk: the new one is served at the next handshake

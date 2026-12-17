@@ -34,7 +34,7 @@ func (s *Server) purgeTasks(m *store.Mirror, full, except string) []rq.Stmt {
 // cidOf names a set of blocks by what is in it: the scope (who may share it), the key the blocks are sealed with, the size of a block, the size, and the digest of every block before sealing.
 func cidOf(scope string, enc uint32, blockSize, size int64, plain []string) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "blobgate/set/v1\n%s\n%d\n%d\n%d\n%s", scope, enc, blockSize, size, strings.Join(plain, "\n"))
+	_, _ = fmt.Fprintf(h, "blobgate/set/v1\n%s\n%d\n%d\n%d\n%s", scope, enc, blockSize, size, strings.Join(plain, "\n"))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -138,7 +138,7 @@ func (s *Server) purgeNow(ctx context.Context, m *store.Mirror, full, gen string
 // purge removes the blocks of a generation; the nodes that could not are put in the repair queue.
 func (s *Server) purge(ctx context.Context, m *store.Mirror, full, gen string) {
 	ctx = context.WithoutCancel(ctx)
-	s.queue(ctx, m.Name, layout.DirKey(full, gen), "purge", m.DeleteDir(ctx, layout.BlockDir(full, gen)))
+	_ = s.queue(ctx, m.Name, layout.DirKey(full, gen), "purge", m.DeleteDir(ctx, layout.BlockDir(full, gen))) // best effort: queue logs and counts a task it could not write
 }
 
 // condition is what a write or a delete that carried If-Match or If-None-Match was told about the object when the header was checked: that there was none, or the version it was. The check is made

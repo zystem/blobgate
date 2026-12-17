@@ -62,7 +62,7 @@ func Validate(ctx context.Context, n *Node) []Check {
 			if e == nil {
 				var buf bytes.Buffer
 				_, _ = buf.ReadFrom(rc)
-				rc.Close()
+				_ = rc.Close()
 				if !bytes.Equal(buf.Bytes(), big[4<<20:4<<20+100]) {
 					e = fmt.Errorf("a range came back wrong")
 				}

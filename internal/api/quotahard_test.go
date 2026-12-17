@@ -182,7 +182,7 @@ func TestOneTenantCannotTakeEveryPlace(t *testing.T) {
 				_, _ = io.ReadFull(resp.Body, make([]byte, 1))
 				<-ctx.Done()
 			}
-			resp.Body.Close()
+			_ = resp.Body.Close()
 		}()
 	}
 	started.Add(3)
@@ -190,7 +190,7 @@ func TestOneTenantCannotTakeEveryPlace(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r.stalledPut("k/w"+string(rune('a'+i)), 3<<20, true, &started, done)
+			r.stalledPut("k/w"+string(rune('a'+i)), 3<<20, true, &started, done) //nolint:gosec // test: the value is small and known
 		}()
 	}
 	time.Sleep(3 * time.Second)

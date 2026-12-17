@@ -34,7 +34,7 @@ func escapeAll(s string) string {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		edge := i == 0 || i == len(s)-1
-		if safe(c) && !(edge && c == '.') {
+		if safe(c) && (!edge || c != '.') {
 			b.WriteByte(c)
 		} else {
 			b.WriteByte('%')

@@ -49,65 +49,15 @@ func TestRqliteLeaderIsKilled(t *testing.T) {
 	a := startModule(t, url, env...)
 	a.register(t, n1, n2)
 	b := startModule(t, url, env...)
-	reps := []*proc{a, b}
+	k := &killRun{sent: map[string][]byte{}, acked: map[string]bool{}, reps: []*proc{a, b}}
 
-	var (
-		mu       sync.Mutex
-		sent     = map[string][]byte{} // every key a write was tried for, with its bytes
-		acked    = map[string]bool{}
-		outcomes []outcome
-		probes   []outcome // the writes sent one by one after the kill, each on its own, not after another write that may be waiting
-		bad      []string
-	)
-	write := func(p *proc, key string, body []byte, into *[]outcome) int {
-		mu.Lock()
-		sent[key] = body
-		mu.Unlock()
-		t0 := time.Now()
-		code, d := p.call("PUT", "/v1/stores/main/objects/"+key, "", map[string]string{"X-Content-SHA256": sha(body)}, body)
-		mu.Lock()
-		defer mu.Unlock()
-		*into = append(*into, outcome{t0, time.Now(), code})
-		switch code {
-		case 200:
-			acked[key] = true
-		case 503:
-		default:
-			bad = append(bad, fmt.Sprintf("PUT %s: %d %.200s", key, code, d))
-		}
-		return code
-	}
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
 	for w := 0; w < 4; w++ {
 		wg.Add(1)
 		go func(w int) {
 			defer wg.Done()
-			for i := 0; ; i++ {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-				p := reps[(w+i)%2]
-				code := write(p, fmt.Sprintf("acme/w%d-%d", w, i), bytes.Repeat([]byte{byte('a' + w)}, 20_000+i), &outcomes)
-				if i > 0 && code == 200 {
-					prev := fmt.Sprintf("acme/w%d-%d", w, i-1)
-					mu.Lock()
-					pb, ok := sent[prev]
-					was := acked[prev]
-					mu.Unlock()
-					if ok && was {
-						rc, rd := reps[(w+i+1)%2].call("GET", "/v1/stores/main/objects/"+prev, "", nil, nil)
-						if rc != 200 && rc != 503 || rc == 200 && !bytes.Equal(rd, pb) {
-							mu.Lock()
-							bad = append(bad, fmt.Sprintf("GET %s: %d, %d bytes", prev, rc, len(rd)))
-							mu.Unlock()
-						}
-					}
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
+			k.load(w, stop)
 		}(w)
 	}
 
@@ -124,14 +74,7 @@ func TestRqliteLeaderIsKilled(t *testing.T) {
 	wg.Add(1)
 	go func() { // a write every 200 ms for 10 s
 		defer wg.Done()
-		for i := 0; i < 50; i++ {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
-				write(reps[i%2], fmt.Sprintf("acme/probe-%d", i), bytes.Repeat([]byte{'p'}, 10_000+i), &probes)
-			}(i)
-			time.Sleep(200 * time.Millisecond)
-		}
+		k.probe(&wg)
 	}()
 	var rest []rqtest.Node
 	for _, n := range rc.Nodes {
@@ -159,18 +102,108 @@ func TestRqliteLeaderIsKilled(t *testing.T) {
 	close(stop)
 	wg.Wait()
 
+	k.report(t, killed, elected, restarted)
+	k.verify(t)
+	db := rq.New(url)
+	rows, err := db.Query(context.Background(), rq.S("SELECT count(*) FROM storage_objects WHERE store = 'main'"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("rows of objects in the database: %d", rq.Int(rows[0][0]))
+	k.databaseErrors(t)
+}
+
+// killRun is what the writers and the readers of the test of a killed leader share: every key a write was tried for (with its bytes), the ones that were acknowledged, how every write ended, and what
+// went wrong. mu guards all of it.
+type killRun struct {
+	mu       sync.Mutex
+	sent     map[string][]byte // every key a write was tried for, with its bytes
+	acked    map[string]bool
+	outcomes []outcome
+	probes   []outcome // the writes sent one by one after the kill, each on its own, not after another write that may be waiting
+	bad      []string
+	reps     []*proc
+}
+
+func (k *killRun) write(p *proc, key string, body []byte, into *[]outcome) int {
+	k.mu.Lock()
+	k.sent[key] = body
+	k.mu.Unlock()
+	t0 := time.Now()
+	code, d := p.call("PUT", "/v1/stores/main/objects/"+key, "", map[string]string{"X-Content-SHA256": sha(body)}, body)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	*into = append(*into, outcome{t0, time.Now(), code})
+	switch code {
+	case 200:
+		k.acked[key] = true
+	case 503:
+	default:
+		k.bad = append(k.bad, fmt.Sprintf("PUT %s: %d %.200s", key, code, d))
+	}
+	return code
+}
+
+// load is one writer of the load: it writes through the replicas in turn and reads back the object it wrote before, through the other replica, until stop is closed.
+func (k *killRun) load(w int, stop chan struct{}) {
+	for i := 0; ; i++ {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		p := k.reps[(w+i)%2]
+		code := k.write(p, fmt.Sprintf("acme/w%d-%d", w, i), bytes.Repeat([]byte{byte('a' + w)}, 20_000+i), &k.outcomes) //nolint:gosec // test: the value is small and known
+		if i > 0 && code == 200 {
+			k.readBack(fmt.Sprintf("acme/w%d-%d", w, i-1), k.reps[(w+i+1)%2])
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// readBack reads an object that was acknowledged, through p: it is whole, or the answer is 503.
+func (k *killRun) readBack(key string, p *proc) {
+	k.mu.Lock()
+	pb, ok := k.sent[key]
+	was := k.acked[key]
+	k.mu.Unlock()
+	if !ok || !was {
+		return
+	}
+	rc, rd := p.call("GET", "/v1/stores/main/objects/"+key, "", nil, nil)
+	if rc != 200 && rc != 503 || rc == 200 && !bytes.Equal(rd, pb) {
+		k.mu.Lock()
+		k.bad = append(k.bad, fmt.Sprintf("GET %s: %d, %d bytes", key, rc, len(rd)))
+		k.mu.Unlock()
+	}
+}
+
+// probe sends a write every 200 ms for 10 s, each on its own.
+func (k *killRun) probe(wg *sync.WaitGroup) {
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			k.write(k.reps[i%2], fmt.Sprintf("acme/probe-%d", i), bytes.Repeat([]byte{'p'}, 10_000+i), &k.probes)
+		}(i)
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+// report says how the writes ended and checks the times: the first write sent after the kill succeeded soon, and none took longer than a call can wait.
+func (k *killRun) report(t *testing.T, killed time.Time, elected time.Duration, restarted time.Time) {
 	codes, probeCodes := map[int]int{}, map[int]int{}
 	var firstGood time.Time
 	var longest time.Duration
-	for _, o := range append(append([]outcome{}, outcomes...), probes...) {
+	for _, o := range append(append([]outcome{}, k.outcomes...), k.probes...) {
 		if !o.at.Before(killed) {
 			longest = max(longest, o.at.Sub(o.start))
 		}
 	}
-	for _, o := range outcomes {
+	for _, o := range k.outcomes {
 		codes[o.code]++
 	}
-	for _, o := range probes {
+	for _, o := range k.probes {
 		probeCodes[o.code]++
 		if o.code == 200 && (firstGood.IsZero() || o.at.Before(firstGood)) {
 			firstGood = o.at
@@ -183,7 +216,7 @@ func TestRqliteLeaderIsKilled(t *testing.T) {
 	t.Logf("writes of the load: %v; writes sent one by one in the 10 s after the kill: %v; a new leader %v after the kill; the first of those succeeded %v after the kill; the longest write "+
 		"answered after the kill took %v; the node was started again %v after the kill", codes, probeCodes, elected.Round(100*time.Millisecond), again.Round(100*time.Millisecond),
 		longest.Round(100*time.Millisecond), restarted.Sub(killed).Round(time.Second))
-	for _, b := range bad {
+	for _, b := range k.bad {
 		t.Error(b)
 	}
 	if again > rq.RetryFor+5*time.Second {
@@ -192,42 +225,41 @@ func TestRqliteLeaderIsKilled(t *testing.T) {
 	if limit := rq.CallTimeout + rq.RetryFor + 2*time.Second; longest > limit {
 		t.Errorf("a write took %v (at most %v)", longest.Round(100*time.Millisecond), limit)
 	}
+}
 
-	// afterwards, through both replicas: every acknowledged object whole; one that was refused either absent or whole
+// verify reads every key through both replicas: every acknowledged object whole; one that was refused either absent or whole.
+func (k *killRun) verify(t *testing.T) {
 	var keys []string
-	for k := range sent {
-		keys = append(keys, k)
+	for key := range k.sent {
+		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	refusedThere := 0
-	for _, p := range reps {
+	for _, p := range k.reps {
 		if c, _ := p.call("GET", "/readyz", "", nil, nil); c != 200 {
 			t.Errorf("a replica is not ready at the end: %d", c)
 		}
-		for _, k := range keys {
-			code, d := p.call("GET", "/v1/stores/main/objects/"+k, "", nil, nil)
+		for _, key := range keys {
+			code, d := p.call("GET", "/v1/stores/main/objects/"+key, "", nil, nil)
 			switch {
-			case acked[k] && (code != 200 || !bytes.Equal(d, sent[k])):
-				t.Errorf("acknowledged %s reads %d, %d bytes", k, code, len(d))
-			case !acked[k] && code == 200 && !bytes.Equal(d, sent[k]):
-				t.Errorf("refused %s reads other bytes (%d)", k, len(d))
-			case !acked[k] && code == 200:
+			case k.acked[key] && (code != 200 || !bytes.Equal(d, k.sent[key])):
+				t.Errorf("acknowledged %s reads %d, %d bytes", key, code, len(d))
+			case !k.acked[key] && code == 200 && !bytes.Equal(d, k.sent[key]):
+				t.Errorf("refused %s reads other bytes (%d)", key, len(d))
+			case !k.acked[key] && code == 200:
 				refusedThere++
-			case !acked[k] && code != 404:
-				t.Errorf("refused %s reads %d", k, code)
+			case !k.acked[key] && code != 404:
+				t.Errorf("refused %s reads %d", key, code)
 			}
 		}
 	}
-	t.Logf("%d objects tried, %d acknowledged; refused but there after all (read through each replica): %d", len(keys), len(acked), refusedThere)
-	db := rq.New(url)
-	rows, err := db.Query(context.Background(), rq.S("SELECT count(*) FROM storage_objects WHERE store = 'main'"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("rows of objects in the database: %d", rq.Int(rows[0][0]))
-	// what the replicas were told by the database (the log is read once the process is stopped)
+	t.Logf("%d objects tried, %d acknowledged; refused but there after all (read through each replica): %d", len(keys), len(k.acked), refusedThere)
+}
+
+// databaseErrors logs what the replicas were told by the database (the log is read once the process is stopped), and, when the test failed, their warnings and errors.
+func (k *killRun) databaseErrors(t *testing.T) {
 	seen := map[string]int{}
-	for _, p := range reps {
+	for _, p := range k.reps {
 		p.kill9(t)
 		for _, line := range strings.Split(p.log.String(), "\n") {
 			var rec map[string]any
@@ -245,7 +277,7 @@ func TestRqliteLeaderIsKilled(t *testing.T) {
 		t.Logf("database error x%d: %.160s", n, m)
 	}
 	if t.Failed() {
-		for i, p := range reps {
+		for i, p := range k.reps {
 			for _, line := range strings.Split(p.log.String(), "\n") {
 				if strings.Contains(line, `"level":"WARN"`) || strings.Contains(line, `"level":"ERROR"`) {
 					t.Logf("replica %d: %.400s", i+1, line)

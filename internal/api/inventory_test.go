@@ -52,8 +52,8 @@ func TestReconcileInPagesAndABoundedReport(t *testing.T) {
 	old := time.Now().Add(-72 * time.Hour)
 	for _, name := range []string{"x~0123456789abcdef", "y~fedcba9876543210"} {
 		p := filepath.Join(r.nodes[0], "001", "ghost", name, "0")
-		_ = os.MkdirAll(filepath.Dir(p), 0o755)
-		_ = os.WriteFile(p, []byte("stray"), 0o644)
+		_ = os.MkdirAll(filepath.Dir(p), 0o750)
+		_ = os.WriteFile(p, []byte("stray"), 0o600)
 		_ = os.Chtimes(p, old, old)
 	}
 	if rep := reconcile("&apply"); rep.StraysTotal != 2 || len(rep.Strays) != 1 || rep.Queued != 2 {

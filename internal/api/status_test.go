@@ -122,6 +122,11 @@ func TestStatusPage(t *testing.T) {
 		t.Fatalf("details: %d %+v", code, v)
 	}
 
+	statusDeadNode(t, r, ctx, status)
+}
+
+func statusDeadNode(t *testing.T, r *rig, ctx context.Context, status func(path, token string) (int, statusView, string)) {
+	var v statusView
 	// a node that does not answer (its directory is replaced by a file, which cannot be listed) is dead after three probes; its store is red when a write needs it
 	one := t.TempDir() + "/gone"
 	if code, d := r.admin("PUT", "/v1/admin/stores/zdead", map[string]any{"kind": "mirror",

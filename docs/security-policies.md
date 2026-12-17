@@ -13,7 +13,7 @@ What the project does about its dependencies, its code, its secrets and its rele
 
 ## Code
 
-* `gofmt`, `go vet`, `staticcheck` (all checks) and `gosec` (rules for common weaknesses) run on every change and fail it; the exceptions are in the code with their reasons.
+* `gofmt`, `go vet`, `staticcheck` (all checks) and `gosec` (rules for common weaknesses) run on every change and fail it, and so does `golangci-lint` with the list of linters in `.golangci.yml` (`.github/workflows/golangci-lint.yml`, [docs/linting.md](linting.md)); the exceptions are in the code with their reasons.
 * The tests run with the race detector, with the real servers (SFTP, WebDAV, FTP, S3) and with the process killed with SIGKILL; the statement coverage is kept at 80% or more by a gate in CI; the fuzz targets run weekly.
 * New functionality comes with tests, a fixed bug with a regression test (CONTRIBUTING.md).
 * No new cryptographic primitive of our own; the algorithms are the approved ones of the standard library: AES-256-GCM, HMAC-SHA-256, SHA-256, TLS 1.2 or later.

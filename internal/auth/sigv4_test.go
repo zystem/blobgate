@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	awsKey    = "AKIAIOSFODNN7EXAMPLE"
-	awsSecret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+	awsKey    = "AKIAIOSFODNN7EXAMPLE"                     //nolint:gosec // test: a fixed value of the documentation or of the vectors, not a secret
+	awsSecret = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" //nolint:gosec // test: a fixed value of the documentation or of the vectors, not a secret
 )
 
 var awsNow = time.Date(2013, 5, 24, 0, 0, 5, 0, time.UTC)
@@ -189,7 +189,7 @@ func TestCheckedBody(t *testing.T) {
 	body := []byte("hello world")
 	sum32 := func(b []byte) string {
 		h := crc32.NewIEEE()
-		h.Write(b)
+		_, _ = h.Write(b)
 		return base64.StdEncoding.EncodeToString(h.Sum(nil))
 	}
 	sumNVMe := func(b []byte) string {
