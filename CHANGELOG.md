@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* `docs/verifying-releases.md` shows the output of the checks against the release 0.19.4 (2026-12-17), the first with the provenance step in the release job; what was not run is written there.
+
 ## [0.19.4] - 2026-12-17
 
 The program is the same in what it does: functions that were too long are split, and three new checks run in CI. **Nothing is to be done to upgrade** ([docs/upgrading.md](docs/upgrading.md)).
