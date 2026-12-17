@@ -59,7 +59,7 @@ func FuzzParseRange(f *testing.F) {
 }
 
 func FuzzParseCopySource(f *testing.F) {
-	for _, s := range []string{"/b/k", "b/k", "/b/a%2Fb", "/b/k?versionId=1", "/b/", "//k", "/b/%00", "/b/..%2Fx", "%", "/b/a/../b"} {
+	for _, s := range []string{"/b/k", "b/k", "/b/a%2Fb", "/b/k?versionId=1", "/b/", "//k", "/b/%00", "/b/..%2Fx", "%", "/b/a/../b", "%25/0"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, src string) {
@@ -76,8 +76,8 @@ func FuzzParseCopySource(f *testing.F) {
 		if bucket == "" || strings.Contains(bucket, "/") || layout.Valid(key) != "" {
 			t.Fatalf("%q gave bucket %q key %q", src, bucket, key)
 		}
-		// the form the clients write is read back as the same pair
-		r.Header["X-Amz-Copy-Source"] = []string{"/" + bucket + "/" + url.PathEscape(key)}
+		// the form the clients write (the whole path is URL-encoded, the bucket too: "%25/0" is the bucket "%") is read back as the same pair
+		r.Header["X-Amz-Copy-Source"] = []string{"/" + url.PathEscape(bucket) + "/" + url.PathEscape(key)}
 		b2, k2, ok2 := parseCopySource(httptest.NewRecorder(), r)
 		if !ok2 || b2 != bucket || k2 != key {
 			t.Fatalf("%q: %q %q, written back %q %q %v", src, bucket, key, b2, k2, ok2)

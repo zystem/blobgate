@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Fixed
+* **`FuzzParseCopySource` wrote the pair back without encoding the bucket**, so the input `%25/0` (the bucket `%`) failed the round trip on the first pull request that ran `fuzz-pr.yml` on a new head. The fault was in the target, not in `parseCopySource`: the whole path is URL-encoded by a client, the bucket too. The target now encodes both and `%25/0` is a seed. 60 s of the target after the change (490 thousand runs) found nothing.
+
 ### Changed
 * `docs/verifying-releases.md` shows the output of the checks against the release 0.19.4 (2026-12-17), the first with the provenance step in the release job; what was not run is written there.
 
