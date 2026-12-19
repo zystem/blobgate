@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* **The base images of `tools/sdk-check/cpp` and `tools/sdk-check/swift` are pinned by digest** (`ubuntu:24.04@sha256:b70dd3c4…`, `swift:6.1@sha256:2f011429…`, the digests of the multi-architecture indexes, read on 2026-12-19), for the Scorecard check `Pinned-Dependencies` (7 of 10 with four images unpinned; the two of the main `Dockerfile` are left). Run: `docker buildx build --check` of both (no warnings) and a pull of both images by digest. Not run: the two builds themselves (about 15 and 10 minutes) and the SDK checks on the new base; Dependabot is not set up for these two folders, so the digests are updated by hand.
+
 ### Fixed
 * **Two compiled Python files were in the repository** (`tools/fuzz/__pycache__/*.pyc`, added by mistake with the fuzzing tools): the Scorecard check `Binary-Artifacts` found them (score 8 of 10). They are removed, and a new `.gitignore` keeps `__pycache__/`, `*.pyc` and the local `build/` out. Not run: Scorecard after the change (its next run is after the merge).
 
