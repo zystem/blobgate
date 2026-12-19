@@ -4,7 +4,7 @@ What the project does about its dependencies, its code, its secrets and its rele
 
 ## Dependencies
 
-* Listed in a computer-readable way: `go.mod` and `go.sum` (every module with its version and its hash); the image's base is named in the `Dockerfile` and the actions in the workflows, pinned by version or commit.
+* Listed in a computer-readable way: `go.mod` and `go.sum` (every module with its version and its hash); the images of the `Dockerfile` (the Go image that builds and the `distroless` image that runs) and of `tools/sdk-check` are pinned by tag and digest, and the actions in the workflows by commit.
 * **Monitored**: Dependabot (`.github/dependabot.yml`) proposes updates weekly for the Go modules, the actions and the Docker base; `govulncheck` runs on every change and fails on a known vulnerability that the code
   can reach; dependency review checks the pull requests; Trivy scans the image weekly and on every change. Dependabot security updates are on.
 * **Fixed or verified**: a vulnerability that the code can reach is fixed by updating the module, in a release; one that it cannot reach is written down (the reason) in the changelog or a note. A fix for a High or

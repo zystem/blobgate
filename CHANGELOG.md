@@ -6,6 +6,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Changed
+* **The two base images of the `Dockerfile` are pinned by digest**: `golang:1.26.12-alpine@sha256:4d2cf55d…` (builds) and `gcr.io/distroless/static:nonroot@sha256:8ce6dd87…` (runs), the digests of the multi-architecture indexes, read on 2026-12-19. The settings `GO_VERSION` and `RUNTIME_TAG` are gone: no workflow passed them, and a tag in a variable cannot be read by Dependabot, which now updates both lines. This completes the pins for the Scorecard check `Pinned-Dependencies`. **The runtime image changes with the pin**: `distroless/static:nonroot` is rebuilt daily, so the next release has the base of 2026-12-19 and not the one the tag points to on the day of the build; it is the same until Dependabot moves it. Run on 2026-12-19: `docker buildx build --check` (no warnings), the build for linux/amd64 (it started and printed `blobgate pin-test` and the commit) and for linux/arm64 (built, not started). Not run: the comparison of the program in the image with the archive (`reproducible` in CI does it on the pull request).
+
+### Changed
 * **The base images of `tools/sdk-check/cpp` and `tools/sdk-check/swift` are pinned by digest** (`ubuntu:24.04@sha256:b70dd3c4…`, `swift:6.1@sha256:2f011429…`, the digests of the multi-architecture indexes, read on 2026-12-19), for the Scorecard check `Pinned-Dependencies` (7 of 10 with four images unpinned; the two of the main `Dockerfile` are left). Run: `docker buildx build --check` of both (no warnings) and a pull of both images by digest. Not run: the two builds themselves (about 15 and 10 minutes) and the SDK checks on the new base; Dependabot is not set up for these two folders, so the digests are updated by hand.
 
 ### Fixed
