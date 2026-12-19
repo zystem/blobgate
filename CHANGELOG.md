@@ -6,6 +6,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Fixed
+* **Two compiled Python files were in the repository** (`tools/fuzz/__pycache__/*.pyc`, added by mistake with the fuzzing tools): the Scorecard check `Binary-Artifacts` found them (score 8 of 10). They are removed, and a new `.gitignore` keeps `__pycache__/`, `*.pyc` and the local `build/` out. Not run: Scorecard after the change (its next run is after the merge).
+
+### Fixed
 * `docs/verifying-releases.md` said that the workflow of Scorecard is not in the repository; it is (`.github/workflows/scorecard.yml`, on every push to `main`). The page now says what the run after the release 0.19.4 shows for `Signed-Releases` and what it does not show.
 
 ### Fixed

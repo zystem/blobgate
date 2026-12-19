@@ -1,0 +1,6 @@
+# Python caches (tools/*.py): never committed
+__pycache__/
+*.pyc
+
+# local build output
+/build/
