@@ -1,0 +1,74 @@
+"""Tests of tools/fuzz.py: python3 -I -m unittest discover -s tools -p 'test_fuzz.py'. One real fuzz run of two seconds is part of them (the go tool is needed)."""
+import importlib.util
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+import xml.etree.ElementTree as ET
+
+HERE = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("fuzz_entry", HERE / "fuzz.py")
+fuzz = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fuzz)
+
+
+def result(**kw):
+    r = {"pkg": "p", "name": "FuzzA", "requested": 10, "measured": 10, "execs": 5, "problem": "", "kind": "", "log": "", "crashes": []}
+    r.update(kw)
+    return r
+
+
+class Tests(unittest.TestCase):
+    def test_targets_are_found_in_the_source(self):
+        found = fuzz.targets()
+        for want in [("internal/api", "FuzzParseRange"), ("internal/auth", "FuzzVerifySigV4"), ("internal/layout", "FuzzEscape")]:
+            self.assertIn(want, found)
+
+    def test_two_packages_have_their_own_folder(self):
+        self.assertNotEqual(fuzz.key("internal/seal", "FuzzOpen"), fuzz.key("internal/store", "FuzzOpen"))
+
+    def test_the_seconds_are_divided_and_never_below_one(self):
+        self.assertEqual((fuzz.split(300, 15), fuzz.split(10, 15), fuzz.split(3600, 4)), (20, 1, 900))
+
+    def test_junit_has_the_properties_and_the_verdict(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            (d / "corpus" / "p.FuzzA").mkdir(parents=True)
+            (d / "corpus" / "p.FuzzA" / "x").write_text("1")
+            rs = [result(), result(name="FuzzB", kind="failure", problem="boom", log="log"), result(name="FuzzC", kind="error", problem="measured 1 s of 10 s")]
+            self.assertFalse(fuzz.write_junit(rs, d / "corpus", d / "out" / "j.xml"))
+            suite = ET.parse(d / "out" / "j.xml").getroot()
+        self.assertEqual((suite.get("tests"), suite.get("failures"), suite.get("errors")), ("3", "1", "1"))
+        cases = {c.get("name"): c for c in suite.findall("testcase")}
+        props = {p.get("name"): p.get("value") for p in cases["FuzzA"].find("properties")}
+        self.assertEqual(props, {"seconds_requested": "10", "seconds_measured": "10", "execs": "5", "corpus_files": "1"})
+        self.assertEqual(cases["FuzzB"].find("failure").text, "log")
+        self.assertIsNotNone(cases["FuzzC"].find("error"))
+
+    def test_a_clean_run_is_a_pass(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertTrue(fuzz.write_junit([result()], pathlib.Path(d), pathlib.Path(d) / "j.xml"))
+
+    def test_bad_arguments(self):
+        ok = ["--seconds", "5", "--corpus", "c", "--crashes", "k", "--junit", "j"]
+        for argv in ([], ok[:-2], ["--seconds", "0"] + ok[2:], ["--seconds", "5s"] + ok[2:], ok + ["--x", "y"], ["x"]):
+            self.assertEqual(fuzz.main(argv), 2, argv)
+
+    def test_a_real_run_of_one_target(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            argv = [sys.executable, "-I", str(HERE / "fuzz.py"), "--seconds", "3", "--corpus", str(d / "c"), "--crashes", str(d / "k"), "--junit", str(d / "j.xml"), "--only", "FuzzEscape"]
+            done = subprocess.run(argv, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            case = ET.parse(d / "j.xml").getroot().find("testcase")
+            props = {p.get("name"): int(p.get("value")) for p in case.find("properties")}
+            self.assertEqual(props["seconds_requested"], 3)
+            self.assertGreaterEqual(props["seconds_measured"], 3)
+            self.assertGreater(props["execs"], 0)
+            self.assertGreater(props["corpus_files"], 0)
+            self.assertEqual(list((d / "k").iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

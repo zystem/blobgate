@@ -22,11 +22,35 @@ a target that only calls a decoder and checks nothing is weak, and is marked so 
 
 Not fuzzed yet: the JSON bodies of the grant (`link.go`), of the quota (`quota.go`) and of a native complete (`multipart.go`), which are read inside their handlers; they are small and each ends in a check of its own fields, but no target reaches them.
 
+## One entry point
+
+Every runner calls the same program, `tools/fuzz.py`, with the same flags ([reference](#the-flags-of-toolsfuzzpy)); the runner of a pull request, the schedules of GitHub, Buildbot and, later, CiNim differ only in the seconds and the folders they give it.
+It finds the targets in the source files, so a new `FuzzXxx` is run without a change of a workflow.
+
+```bash
+go mod download      # the fuzzing itself uses no network (GOPROXY=off)
+python3 -I tools/fuzz.py --seconds 300 --corpus DIR/corpus --crashes DIR/crashes --junit DIR/results.xml
+```
+
 ## When it runs
 
-- **On every pull request and every push to `main`**: `fuzz-pr.yml`, 20 seconds for each target (15 targets, about 5 minutes). The inputs that crashed a target are saved in `testdata/fuzz/<Target>/` and replayed by every `go test` (in `ci.yml`), so a fault that was found stays found. The check is not skipped to save time.
-- **Weekly and monthly**: `fuzz.yml`, 60 seconds and 15 minutes for each target, or the time that is asked for (`workflow_dispatch`). Not on a laptop.
-- **The result** is `results.xml` (JUnit) and the crashing inputs, a build artifact `fuzz-results` of each run. `results.xml` says how long each target really ran; a target that failed is a `failure` with the end of its log. `tools/fuzz/run.py` finds the targets in the source files, so a new `FuzzXxx` is run without a change of a workflow.
+- **On every pull request and every push to `main`**: `fuzz-pr.yml`, 300 seconds in all, 20 for each of the 15 targets (about 5 minutes), with the corpus of the repository (an empty corpus folder is seeded from `testdata/fuzz/`). The inputs that crashed a target are saved in `testdata/fuzz/<Target>/` and replayed by every `go test` (in `ci.yml`), so a fault that was found stays found. The check is not skipped to save time.
+- **Regularly, with a corpus that is kept: on Buildbot** (the rule of the maintainer since 2026-12-20, until CiNim takes it over). The corpus of a fuzz run is always kept, on the volume of the worker, and the found inputs and the grown corpus come back into the repository by a reviewed pull request. **Not set up yet**: the project is added to the one shared Buildbot fuzz project after this change is merged.
+- **Weekly and monthly on GitHub: `fuzz.yml`, a stop-gap**. 900 seconds in all each week (a minute for each target) and 13 500 seconds each month (a quarter of an hour each), or the seconds that are asked for (`workflow_dispatch`). It starts from the corpus of the repository every time and throws away what it grew (only the crashing inputs stay, as a build artifact), so it is removed after the first run on Buildbot has passed. Not on a laptop.
+- **The result** is the JUnit file and the crashing inputs, a build artifact `fuzz-results` of each run.
+
+## The flags of `tools/fuzz.py`
+
+| Flag | Meaning |
+|---|---|
+| `--seconds N` | required; in all, divided among the targets (N divided by the number of targets, not less than 1 second each) |
+| `--corpus DIR` | required; a folder that outlives the run, `DIR/<package with _ for />.<Target>/` for each target (for example `internal_seal.FuzzOpen`: two packages have a `FuzzOpen`). A target whose folder has no files is seeded from `testdata/fuzz/<Target>/` of its package. Before the run it is copied into the fuzz cache of the go tool, after the run the cache is copied back. **The go tool has no merge step**, so the corpus is what the tool kept as interesting, and it grows with the coverage; its size is `corpus_files` |
+| `--crashes DIR` | required; each failing input is written to `DIR/<package>.<Target>/`. The files that are already there are replayed first, with the saved inputs of the repository: a target with an input that still fails does not fuzz, and fails with "an input that is saved fails". Nothing is left in the working tree |
+| `--junit FILE` | required; one test case for each target with the properties `seconds_requested`, `seconds_measured`, `execs`, `corpus_files`; a crash is a `failure`, a target that did not run or measured less than 90 % of its seconds is an `error` |
+| `--only NAME` | optional, can be repeated; only the targets with that name |
+| `list` | prints the targets |
+
+The exit code is 0 only when no target failed and each measured at least 90 % of its seconds. `seconds_measured` and `execs` are read from the last progress line of the go tool (`fuzz: elapsed: 20s, execs: 123456`), the only place the tool tells them, so a target whose line is not found measured 0 and fails. The `vm.mmap_rnd_bits` check of the rule for builds with AddressSanitizer does not apply: these builds are Go, not libFuzzer with ASan.
 
 ## What to do with a crash
 
@@ -35,4 +59,4 @@ The input is a file in `testdata/fuzz/<Target>/` of the package (the artifact ha
 ## What was run
 
 2026-12-16, on the machine of the maintainer: each of the seven new targets of `internal/api` for 45 seconds (between 340 thousand and 1.3 million runs each) with no finding; all 13 targets that existed then for 3 seconds each through `tools/fuzz/run.py` (52 seconds, `results.xml` with 13 cases and no failure); the two round-trip targets and the stronger `FuzzOpen` of `seal` and `store` for 30 seconds each, no finding; a target made to fail gives a `failure` in `results.xml`, a copy of the input in `crashes/` and exit 1.
-Not run: hours of fuzzing; the workflows themselves (the first runs are after the merge); OSS-Fuzz and ClusterFuzzLite (not set up); a differential target against a second implementation (none exists).
+Not run: hours of fuzzing; the workflows themselves with `tools/fuzz.py` (the first runs are after the merge); the run on Buildbot; OSS-Fuzz and ClusterFuzzLite (not set up); a differential target against a second implementation (none exists).
