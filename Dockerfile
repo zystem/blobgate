@@ -2,7 +2,7 @@
 # The program is built on the machine that builds the image, for the machine the image is for (no emulation): `docker buildx build --platform linux/amd64,linux/arm64`.
 # Both base images are named by tag and pinned by the digest of the index (the same image for amd64 and arm64); Dependabot updates both. The Go of the first is the one in go.mod.
 
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG VERSION=dev
