@@ -7,7 +7,6 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ### Changed
 * **`tools/fuzz.py` takes `--cache DIR`**, the fifth flag of the contract (the maintainer, 2026-12-20; the runner of Buildbot passes it). The Go build cache and the module cache go under it (`go-build`, `go-mod`) and nowhere else, the modules are fetched once before the fuzzing (`go mod download`, the only step that uses the network), and the fuzzing runs with `GOPROXY=off`. It is optional: the workflows of GitHub do not pass it and use the caches of `setup-go` as before. A `--cache` that is inside `--corpus` or contains it is refused (exit 2). Run on 2026-12-20: the tests (9, two new), a run of one target for 4 seconds with an empty `--cache` (54 s with the download, 0.7 GiB of cache; nothing but the corpus in `--corpus`) and again with the cache in place (6.7 s). Not run: Buildbot with the flag; a wiped cache in the middle of a run.
-
 * **Dependabot watches the two images of `tools/sdk-check`** (`.github/dependabot.yml`, the folders `cpp` and `swift`, weekly, one group): it moves the digest of `ubuntu:24.04` and `swift:6.1`, and the major and minor versions are ignored, because the checks are tied to those two tags (Swift 6.0 crashed in SwiftPM, see `tools/sdk-check/README.md`). Not run: the first Dependabot run (it is after the merge), and whether Dependabot proposes a digest of the same tag when the tag is not newer (read from its log, not assumed).
 
 ### Changed
