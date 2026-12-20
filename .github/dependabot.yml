@@ -18,3 +18,24 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+  # the two images of the SDK checks (tools/sdk-check): the digest of the tag moves, the tag does not (the checks are tied to Ubuntu 24.04 and Swift 6.1)
+  - package-ecosystem: docker
+    directory: "/tools/sdk-check/cpp"
+    schedule:
+      interval: weekly
+    groups:
+      sdk-check-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: docker
+    directory: "/tools/sdk-check/swift"
+    schedule:
+      interval: weekly
+    groups:
+      sdk-check-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
