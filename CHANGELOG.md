@@ -19,6 +19,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 * **The base images of `tools/sdk-check/cpp` and `tools/sdk-check/swift` are pinned by digest** (`ubuntu:24.04@sha256:b70dd3c4…`, `swift:6.1@sha256:2f011429…`, the digests of the multi-architecture indexes, read on 2026-12-19), for the Scorecard check `Pinned-Dependencies` (7 of 10 with four images unpinned; the two of the main `Dockerfile` are left). Run: `docker buildx build --check` of both (no warnings) and a pull of both images by digest. Not run: the two builds themselves (about 15 and 10 minutes) and the SDK checks on the new base; Dependabot was not set up for these two folders then, and is now (the next entry).
 
 ### Fixed
+* **`tools/fuzz.py` measured at most 59 seconds of any run**: it read only the form `elapsed: 59s` of the progress line of the go tool, and after the first minute the tool prints `1m3s` (and `1h2m3s`), so a target that ran for 240 s was counted as 59 s and failed the 90 % rule (found by the Buildbot session on 2026-12-21 from the first build of esror, which has the same pattern). The pattern reads hours, minutes and seconds, with a test of five forms. Run on 2026-12-21: the 10 tests, and one target for 75 s (`seconds_measured` 75, 1.77 million runs; before the change it would have said 59). Not run: Buildbot with the change.
+
+### Fixed
 * **Two compiled Python files were in the repository** (`tools/fuzz/__pycache__/*.pyc`, added by mistake with the fuzzing tools): the Scorecard check `Binary-Artifacts` found them (score 8 of 10). They are removed, and a new `.gitignore` keeps `__pycache__/`, `*.pyc` and the local `build/` out. Not run: Scorecard after the change (its next run is after the merge).
 
 ### Fixed

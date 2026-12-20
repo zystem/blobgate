@@ -28,7 +28,16 @@ import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TARGET = re.compile(r"^func (Fuzz\w+)\(\w+ \*testing\.F\)", re.M)
-PROGRESS = re.compile(r"fuzz: elapsed: (\d+)s, execs: (\d+)")
+PROGRESS = re.compile(r"fuzz: elapsed: (?:(\d+)h)?(?:(\d+)m)?(\d+)s, execs: (\d+)")  # the go tool prints 1m3s, 1h2m3s after the first minute
+
+
+def progress(text):
+    """The seconds and the runs of the last progress line of the go tool, or None."""
+    last = PROGRESS.findall(text)
+    if not last:
+        return None
+    h, m, s, execs = last[-1]
+    return int(h or 0) * 3600 + int(m or 0) * 60 + int(s), int(execs)
 MODULE = re.compile(r"^module\s+(\S+)", re.M)
 ENOUGH = 0.9  # of its seconds a target must have measured
 
@@ -107,9 +116,9 @@ def fuzz_one(pkg, name, seconds, corpus, crashes, cache=None):
         copy_new(mine, gocache)
         run = go(["test", "-run", "^$", "-fuzz", "^" + name + "$", "-fuzztime", "%ds" % seconds, "./" + pkg], seconds + 600, cache)
         r["log"] = (run.stdout + run.stderr)[-4000:]
-        last = PROGRESS.findall(run.stdout + run.stderr)
-        if last:
-            r["measured"], r["execs"] = int(last[-1][0]), int(last[-1][1])
+        got = progress(run.stdout + run.stderr)
+        if got:
+            r["measured"], r["execs"] = got
         for f in sorted(files(testdata) - before):
             found.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, found / f.name)

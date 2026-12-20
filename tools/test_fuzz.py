@@ -56,6 +56,13 @@ class Tests(unittest.TestCase):
         for argv in ([], ok[:-2], ["--seconds", "0"] + ok[2:], ["--seconds", "5s"] + ok[2:], ok + ["--x", "y"], ["x"]):
             self.assertEqual(fuzz.main(argv), 2, argv)
 
+    def test_progress_lines_after_the_first_minute(self):
+        # the go tool prints 59s, then 1m0s, 1m3s, 1h2m3s: only the first form was read, so a long run measured 59 s
+        for line, want in [("fuzz: elapsed: 59s, execs: 7 (1/sec)", (59, 7)), ("fuzz: elapsed: 1m3s, execs: 9", (63, 9)), ("fuzz: elapsed: 1m0s, execs: 9", (60, 9)),
+                           ("fuzz: elapsed: 1h2m3s, execs: 11", (3723, 11)), ("fuzz: elapsed: 2h0m0s, execs: 5", (7200, 5))]:
+            self.assertEqual(fuzz.progress("fuzz: elapsed: 0s, execs: 0\n" + line + "\nPASS"), want, line)
+        self.assertIsNone(fuzz.progress("no progress here"))
+
     def test_the_environment_of_the_go_tool(self):
         with unittest.mock.patch.dict("os.environ"):
             for k in ("GOPROXY", "GOCACHE", "GOMODCACHE"):
