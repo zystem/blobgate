@@ -26,6 +26,8 @@ jobs:
           for _ in $(seq 1 120); do curl -fs http://127.0.0.1:4001/readyz >/dev/null && { cat "$RUNNER_TEMP/rqcluster.log"; exit 0; }; sleep 1; done
           cat "$RUNNER_TEMP/rqcluster.log"; exit 1
       - run: go vet ./...
+      - name: the tests of the fuzz entry point (the fuzzing itself is fuzz-pr.yml)
+        run: python3 -I -m unittest discover -s tools -p 'test_fuzz.py'
       # hsmgate, for the tests of the key kept in it (cmd/blobgate/hsmgate_test.go): built from its tagged source; the checksum database of Go checks what is downloaded
       - name: hsmgate (BLOBGATE_HSMGATE_BIN)
         env:

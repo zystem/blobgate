@@ -2,7 +2,7 @@
 
 Explanation and reference page. What runs on every change, with which settings, and what to do with a finding.
 
-`golangci-lint` runs on every pull request and every push to `main` (`.github/workflows/golangci-lint.yml`), with the linters named in `.golangci.yml`. The list is explicit: a linter that is not named does not run, and none is dropped or loosened to get green.
+`golangci-lint` runs on every pull request and every push to `main` (`.github/workflows/go-checks.yml`, the shared workflow of zystem/ci), with the linters named in `.golangci.yml`. The list is explicit: a linter that is not named does not run, and none is dropped or loosened to get green.
 
 | Linter | What it finds | Setting |
 |---|---|---|
