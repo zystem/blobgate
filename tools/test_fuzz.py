@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import xml.etree.ElementTree as ET
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -54,6 +55,26 @@ class Tests(unittest.TestCase):
         ok = ["--seconds", "5", "--corpus", "c", "--crashes", "k", "--junit", "j"]
         for argv in ([], ok[:-2], ["--seconds", "0"] + ok[2:], ["--seconds", "5s"] + ok[2:], ok + ["--x", "y"], ["x"]):
             self.assertEqual(fuzz.main(argv), 2, argv)
+
+    def test_the_environment_of_the_go_tool(self):
+        with unittest.mock.patch.dict("os.environ"):
+            for k in ("GOPROXY", "GOCACHE", "GOMODCACHE"):
+                __import__("os").environ.pop(k, None)
+            cache = pathlib.Path("/c")
+            plain = fuzz.go_env(None, False)
+            self.assertEqual((plain["GOPROXY"], "GOCACHE" in plain, "GOMODCACHE" in plain), ("off", False, False))
+            under = fuzz.go_env(cache, False)
+            self.assertEqual((under["GOPROXY"], under["GOCACHE"], under["GOMODCACHE"]), ("off", "/c/go-build", "/c/go-mod"))
+            self.assertNotIn("GOPROXY", fuzz.go_env(cache, True))  # the one step that fetches the modules
+
+    def test_the_cache_and_the_corpus_are_two_folders(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            base = ["--seconds", "5", "--crashes", str(d / "k"), "--junit", str(d / "j.xml")]
+            for corpus, cache in ((d / "a", d / "a"), (d / "a", d / "a" / "x"), (d / "a" / "x", d / "a")):
+                self.assertEqual(fuzz.main(base + ["--corpus", str(corpus), "--cache", str(cache)]), 2, (corpus, cache))
+            self.assertEqual(fuzz.main(base + ["--corpus", str(d / "a"), "--cache"]), 2)
+            self.assertFalse((d / "a").exists())  # nothing is made before the check
 
     def test_a_real_run_of_one_target(self):
         with tempfile.TemporaryDirectory() as d:
