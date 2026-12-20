@@ -1,4 +1,4 @@
-# golangci-lint, run by .github/workflows/golangci-lint.yml on every pull request. An explicit list: a linter that is not named does not run, and none is dropped to get green.
+# golangci-lint, run by .github/workflows/go-checks.yml (the shared workflow of zystem/ci) on every pull request. An explicit list: a linter that is not named does not run, and none is dropped to get green.
 # gosec and staticcheck also run by themselves in ci.yml (with their own settings); here they are named too, so that one run shows everything.
 version: "2"
 run:

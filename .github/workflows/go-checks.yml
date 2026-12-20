@@ -1,0 +1,21 @@
+name: Go checks
+
+# govulncheck (known vulnerabilities in the code the program calls) and golangci-lint (the linters named in .golangci.yml, an explicit list), on every pull request and every push to main;
+# govulncheck also once a day, because a new vulnerability appears without a change of the code. A finding fails the run and is mended in the code (docs/linting.md), never switched off.
+# Both are the shared workflow of zystem/ci, pinned by commit hash (Dependabot moves the hash); the Go version is the one of go.mod.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go-checks:
+    uses: zystem/ci/.github/workflows/go-checks.yml@cb5dca8982178801a4f1a679f706a5150badbf60 # v0.1.1
+    with:
+      working-directory: .
