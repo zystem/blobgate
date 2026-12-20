@@ -1,7 +1,7 @@
 name: Fuzz on a pull request
 
 # every parser of what a client sends, fuzzed for 20 seconds each on every pull request and every push to main (the saved crashes are replayed by `go test` in ci.yml);
-# the long runs are fuzz.yml. Not skipped to save time: a target that fails fails the check.
+# the long runs are fuzz.yml, and the ones with a corpus that is kept are on Buildbot (docs/fuzzing.md). Not skipped to save time: a target that fails fails the check.
 on:
   push:
     branches: [main]
@@ -21,9 +21,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: the tests of the runner
-        run: python3 -I -m unittest discover -s tools/fuzz
-      - run: python3 -I tools/fuzz/run.py run --time 20s --out "$RUNNER_TEMP/fuzz"
+      - name: the modules (the fuzzing itself uses no network)
+        run: go mod download
+      - name: the tests of the entry point
+        run: python3 -I -m unittest discover -s tools -p 'test_fuzz.py'
+      # 15 targets, 20 seconds each, with the corpus of the repository (a folder that is empty is seeded from it)
+      - run: python3 -I tools/fuzz.py --seconds 300 --corpus "$RUNNER_TEMP/fuzz/corpus" --crashes "$RUNNER_TEMP/fuzz/crashes" --junit "$RUNNER_TEMP/fuzz/results.xml"
       - name: the verdict and the crashing inputs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

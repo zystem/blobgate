@@ -1,16 +1,17 @@
 name: Fuzz
 
-# every fuzz target (tools/fuzz/run.py finds them): a minute each once a week, a quarter of an hour each once a month (and when asked, for as long as asked); results.xml says how long each really ran.
-# The run on every pull request is fuzz-pr.yml.
+# every fuzz target (tools/fuzz.py finds them): 15 minutes in all once a week (a minute each), 225 minutes once a month (a quarter of an hour each), and when asked, for as many seconds as asked.
+# The corpus is not kept between these runs (a run starts from the repository's own), so they are a stop-gap: the regular fuzzing with a corpus that is kept goes to Buildbot (docs/fuzzing.md),
+# and these schedules are removed after the first run there has passed. The run on every pull request is fuzz-pr.yml.
 on:
   schedule:
     - cron: "17 3 * * 0"
     - cron: "17 1 1 * *"
   workflow_dispatch:
     inputs:
-      fuzztime:
-        description: "per target (a Go duration: 60s, 15m)"
-        default: "60s"
+      seconds:
+        description: "in all, divided among the targets"
+        default: "900"
         required: false
 
 permissions:
@@ -19,9 +20,9 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     env:
-      FUZZTIME: ${{ github.event.inputs.fuzztime || (github.event.schedule == '17 1 1 * *' && '15m' || '60s') }}
+      SECONDS_ALL: ${{ github.event.inputs.seconds || (github.event.schedule == '17 1 1 * *' && '13500' || '900') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,7 +30,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: python3 -I tools/fuzz/run.py run --time "$FUZZTIME" --out "$RUNNER_TEMP/fuzz"
+      - name: the modules (the fuzzing itself uses no network)
+        run: go mod download
+      - run: python3 -I tools/fuzz.py --seconds "$SECONDS_ALL" --corpus "$RUNNER_TEMP/fuzz/corpus" --crashes "$RUNNER_TEMP/fuzz/crashes" --junit "$RUNNER_TEMP/fuzz/results.xml"
       - name: the verdict and the crashing inputs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
