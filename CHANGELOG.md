@@ -6,6 +6,7 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Changed
+* **`tools/fuzz.py` takes `--cache DIR`**, the fifth flag of the contract (the maintainer, 2026-12-20; the runner of Buildbot passes it). The Go build cache and the module cache go under it (`go-build`, `go-mod`) and nowhere else, the modules are fetched once before the fuzzing (`go mod download`, the only step that uses the network), and the fuzzing runs with `GOPROXY=off`. It is optional: the workflows of GitHub do not pass it and use the caches of `setup-go` as before. A `--cache` that is inside `--corpus` or contains it is refused (exit 2). Run on 2026-12-20: the tests (9, two new), a run of one target for 4 seconds with an empty `--cache` (54 s with the download, 0.7 GiB of cache; nothing but the corpus in `--corpus`) and again with the cache in place (6.7 s). Not run: Buildbot with the flag; a wiped cache in the middle of a run.
 * **Dependabot watches the two images of `tools/sdk-check`** (`.github/dependabot.yml`, the folders `cpp` and `swift`, weekly, one group): it moves the digest of `ubuntu:24.04` and `swift:6.1`, and the major and minor versions are ignored, because the checks are tied to those two tags (Swift 6.0 crashed in SwiftPM, see `tools/sdk-check/README.md`). Not run: the first Dependabot run (it is after the merge), and whether Dependabot proposes a digest of the same tag when the tag is not newer (read from its log, not assumed).
 
 ### Changed
@@ -16,6 +17,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ### Changed
 * **The base images of `tools/sdk-check/cpp` and `tools/sdk-check/swift` are pinned by digest** (`ubuntu:24.04@sha256:b70dd3c4…`, `swift:6.1@sha256:2f011429…`, the digests of the multi-architecture indexes, read on 2026-12-19), for the Scorecard check `Pinned-Dependencies` (7 of 10 with four images unpinned; the two of the main `Dockerfile` are left). Run: `docker buildx build --check` of both (no warnings) and a pull of both images by digest. Not run: the two builds themselves (about 15 and 10 minutes) and the SDK checks on the new base; Dependabot was not set up for these two folders then, and is now (the next entry).
+
+### Fixed
+* **`tools/fuzz.py` measured at most 59 seconds of any run**: it read only the form `elapsed: 59s` of the progress line of the go tool, and after the first minute the tool prints `1m3s` (and `1h2m3s`), so a target that ran for 240 s was counted as 59 s and failed the 90 % rule (found by the Buildbot session on 2026-12-21 from the first build of esror, which has the same pattern). The pattern reads hours, minutes and seconds, with a test of five forms. Run on 2026-12-21: the 10 tests, and one target for 75 s (`seconds_measured` 75, 1.77 million runs; before the change it would have said 59). Not run: Buildbot with the change.
 
 ### Fixed
 * **Two compiled Python files were in the repository** (`tools/fuzz/__pycache__/*.pyc`, added by mistake with the fuzzing tools): the Scorecard check `Binary-Artifacts` found them (score 8 of 10). They are removed, and a new `.gitignore` keeps `__pycache__/`, `*.pyc` and the local `build/` out. Not run: Scorecard after the change (its next run is after the merge).

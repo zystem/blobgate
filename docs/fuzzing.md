@@ -28,7 +28,8 @@ Every runner calls the same program, `tools/fuzz.py`, with the same flags ([refe
 It finds the targets in the source files, so a new `FuzzXxx` is run without a change of a workflow.
 
 ```bash
-go mod download      # the fuzzing itself uses no network (GOPROXY=off)
+# the runner of Buildbot gives a folder for the caches too: --cache DIR/cache (then no `go mod download` first: the script does it)
+go mod download      # without --cache: the fuzzing itself uses no network (GOPROXY=off)
 python3 -I tools/fuzz.py --seconds 300 --corpus DIR/corpus --crashes DIR/crashes --junit DIR/results.xml
 ```
 
@@ -46,6 +47,7 @@ python3 -I tools/fuzz.py --seconds 300 --corpus DIR/corpus --crashes DIR/crashes
 | `--seconds N` | required; in all, divided among the targets (N divided by the number of targets, not less than 1 second each) |
 | `--corpus DIR` | required; a folder that outlives the run, `DIR/<package with _ for />.<Target>/` for each target (for example `internal_seal.FuzzOpen`: two packages have a `FuzzOpen`). A target whose folder has no files is seeded from `testdata/fuzz/<Target>/` of its package. Before the run it is copied into the fuzz cache of the go tool, after the run the cache is copied back. **The go tool has no merge step**, so the corpus is what the tool kept as interesting, and it grows with the coverage; its size is `corpus_files` |
 | `--crashes DIR` | required; each failing input is written to `DIR/<package>.<Target>/`. The files that are already there are replayed first, with the saved inputs of the repository: a target with an input that still fails does not fuzz, and fails with "an input that is saved fails". Nothing is left in the working tree |
+| `--cache DIR` | optional; a folder that outlives the run but may be wiped at any time (a wiped cache only makes the next run slower; it must not be inside `--corpus` or contain it, or the exit code is 2). The Go build cache (`go-build`) and the module cache (`go-mod`) are put there and nowhere else. The modules of `go.sum` are fetched once before the fuzzing (`go mod download`, the only step that uses the network); the fuzzing runs with `GOPROXY=off`. About 0.7 GiB after a run (on 2026-12-20: 118 MiB and 590 MiB). Without it the caches of the go tool are used and the modules must be in the module cache already |
 | `--junit FILE` | required; one test case for each target with the properties `seconds_requested`, `seconds_measured`, `execs`, `corpus_files`; a crash is a `failure`, a target that did not run or measured less than 90 % of its seconds is an `error` |
 | `--only NAME` | optional, can be repeated; only the targets with that name |
 | `list` | prints the targets |
