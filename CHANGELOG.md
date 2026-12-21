@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Added
+* **`docs/backup.md` says that the backups may lie on the nodes of a store**, and a test keeps it true (`TestBackupOnTheNodesOfAStoreSurvivesReconcileAndRepair`): a backup in `_backup/` of the directories of a store's nodes survives `:reconcile` (with `apply` and `min_age=0`) and the repair, and `verify` still passes. Asked by the owner on 2026-12-22 (the backup kept in the store, with no separate backup nodes). No program code changed. Not run: nodes other than `local`, the removal of a store with `force`, a restore from such nodes.
+
 ### Changed
 * **Four workflows call the shared ones of `zystem/ci` (v0.1.2, by commit hash `39804df`)** instead of keeping their own copy (the rule of the maintainer of 2026-12-20): `dco.yml`, `scorecard.yml`, `fuzz-pr.yml` (`fuzz-pr-go.yml`, 300 s, with `--cache`) and the new `go-checks.yml`, which replaces `golangci-lint.yml` and `govulncheck.yml` (govulncheck v1.10.0 now, it was v1.9.0; golangci-lint v2.16.0 as before, with the `.golangci.yml` of the project; the daily schedule of govulncheck stays). The unit tests of `tools/fuzz.py` are a step of `ci.yml` now, since the shared fuzz workflow does not run them; the govulncheck step of `ci.yml` stays. **The check `dco` is named `dco / Signed-off-by` now**: the required checks of `main` must be changed with the merge. Dependabot moves the hash. Not run: the release (`release.yml` is unchanged and is moved in the next pull request), the shared workflows on `main` (the check of this pull request runs them).
 

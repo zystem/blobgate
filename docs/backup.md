@@ -48,6 +48,25 @@ Prints `bbn1.` and a long text (cut here; 2026-12-12). Put it in `BLOBGATE_BACKU
 "does not open"); the command opens its own output again and prints nothing unless it gives the same list back. A list that is not a list of nodes is refused. Delete `nodes.json`. A new key means sealing the list
 again (and exporting the settings again); the backups on the nodes are not touched by that, they are sealed under the key they were made with.
 
+## Keep the backups on the nodes of a store
+
+The backup nodes may be the very directories of the nodes of a store: put the same remotes in the list that you seal (for example `:local:/data/node1` and `:local:/data/node2`), and no extra directories are
+needed. The backups then lie in `_backup/rqlite/<id>/` at the root of each node, next to the blocks of the objects, which lie in numbered directories (`001/…`); nothing is shared between the two.
+
+What the program does with them there:
+
+* **The check from outside (`:reconcile`) and the repair leave them alone.** The reconcile reports a file that is in no directory of blocks as `unknown_files` and never removes it, `apply` and `min_age=0`
+  included; the repair and the sweep work from rows of the database and remove only the paths they were given.
+* **The room is the room of the node.** A store and its backups share the free space of the disk: the backups (seven are kept, each as large as the compressed database) take from the objects.
+* **A restore does not need the database for this:** it needs the sealed list of the nodes and the key, as before, and it reads the backup from the nodes. Keep them outside the cluster (the section below).
+
+What it does not do: **a backup on the disks of the data does not survive the loss of those disks.** It protects against a damaged or lost database, not against the loss of every node of the store. Keep at
+least one copy on other disks if that is the risk.
+
+Run on 2026-12-22 (`TestBackupOnTheNodesOfAStoreSurvivesReconcileAndRepair`, a cluster of three rqlite nodes, two `local` nodes): a backup written to the directories of a store's nodes was still there, whole
+(`verify` passed), after `:reconcile` with and without `apply`, with `min_age=0`, and after the repair passes; the object was untouched. Not run: nodes of S3, FTP, WebDAV or SFTP used so; the removal of a
+store with `force` on such nodes; a restore into an empty database from nodes that are also a store's.
+
 ## Take a backup
 
 ```bash
