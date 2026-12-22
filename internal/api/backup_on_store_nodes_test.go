@@ -41,20 +41,23 @@ func TestBackupOnTheNodesOfAStoreSurvivesReconcileAndRepair(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(dir, man.ID)); err != nil {
 			t.Fatalf("the backup is not under %s: %v", n, err)
 		}
+		var all []string // the files and the directories, listed first and made old afterwards (a walk that changes what it walks is what gosec G122 warns of)
 		err := filepath.Walk(filepath.Join(n, "_backup"), func(p string, i os.FileInfo, e error) error {
-			if e != nil {
-				return e
+			if e == nil {
+				all = append(all, p)
+				if !i.IsDir() {
+					written = append(written, p)
+				}
 			}
-			if err := os.Chtimes(p, old, old); err != nil {
-				return err
-			}
-			if !i.IsDir() {
-				written = append(written, p)
-			}
-			return nil
+			return e
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		for _, p := range all {
+			if err := os.Chtimes(p, old, old); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if len(written) == 0 {
