@@ -97,6 +97,21 @@ class Tests(unittest.TestCase):
             self.assertGreater(props["corpus_files"], 0)
             self.assertEqual(list((d / "k").iterdir()), [])
 
+    def test_a_relative_cache_is_made_absolute(self):
+        # the go tool refuses a relative GOMODCACHE ("GOMODCACHE entry is relative; must be absolute path"); the caches are given relative to the folder the runner started in
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d).resolve()
+            argv = [sys.executable, "-I", str(HERE / "fuzz.py"), "--seconds", "3", "--corpus", "c", "--crashes", "k", "--cache", "cache", "--junit", "j.xml", "--only", "FuzzEscape"]
+            done = subprocess.run(argv, cwd=d, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            case = ET.parse(d / "j.xml").getroot().find("testcase")
+            self.assertIsNone(case.find("failure"))
+            self.assertIsNone(case.find("error"))
+            props = {p.get("name"): int(p.get("value")) for p in case.find("properties")}
+            self.assertGreaterEqual(props["seconds_measured"], 3)
+            self.assertGreater(props["execs"], 0)
+            self.assertTrue((d / "cache" / "go-mod").is_dir() and (d / "cache" / "go-build").is_dir())  # the caches are under the cache, not in the repository
+
 
 if __name__ == "__main__":
     unittest.main()
