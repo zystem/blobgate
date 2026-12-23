@@ -207,7 +207,7 @@ def main(argv):
             break
         i += 2
     if i == len(argv) and {"--seconds", "--corpus", "--crashes", "--junit"} <= set(opts) and opts["--seconds"].isdigit() and int(opts["--seconds"]) > 0:
-        cache = pathlib.Path(opts["--cache"]) if "--cache" in opts else None
+        cache = pathlib.Path(opts["--cache"]).resolve() if "--cache" in opts else None  # the go tool runs in the repository: GOMODCACHE must be absolute
         return run(int(opts["--seconds"]), pathlib.Path(opts["--corpus"]), pathlib.Path(opts["--crashes"]), pathlib.Path(opts["--junit"]), only, cache)
     print(__doc__, file=sys.stderr)
     return 2
