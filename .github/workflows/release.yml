@@ -1,7 +1,8 @@
 name: release
-# A tag vX.Y.Z (or vX.Y.Z-rc.1) tests the tagged commit, then publishes: the image (ghcr.io/<owner>/blobgate, linux/amd64 and linux/arm64, with provenance and an SBOM), the chart
-# (oci://ghcr.io/<owner>/charts/blobgate) and a GitHub release with the program for linux/amd64 and linux/arm64, its checksums and the bill of materials. Everything is signed keyless with the identity
-# of this workflow (cosign, recorded in the public Sigstore log) and has a build provenance attestation (SLSA Build L2, checked by this job with `gh attestation verify`; the bundle is a release asset, <file>.intoto.jsonl); there is no private key of the project. docs/verifying-releases.md says how to check it.
+# A tag vX.Y.Z (or vX.Y.Z-rc.1) tests the tagged commit, then the job `build` makes and pushes the image (ghcr.io/<owner>/blobgate, linux/amd64 and linux/arm64, with provenance and an SBOM)
+# and the chart (oci://ghcr.io/<owner>/charts/blobgate), and builds the program for linux/amd64 and linux/arm64. The job `release` is the shared workflow release-program.yml of zystem/ci: it signs
+# the image and the chart (cosign, keyless), makes a build provenance attestation of every file and image (SLSA Build L2), an SPDX bill of materials and SHA256SUMS signed keyless, checks all of
+# it with `gh attestation verify` and publishes the GitHub release. There is no private key of the project. docs/verifying-releases.md says how to check it.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
@@ -17,14 +18,14 @@ jobs:
     permissions:
       contents: read
 
-  publish:
+  build:
     needs: ci
     runs-on: ubuntu-24.04
     permissions:
-      contents: write        # the release
+      contents: read
       packages: write        # the image and the chart
-      id-token: write        # the keyless signature and the attestation
-      attestations: write
+    outputs:
+      images: ${{ steps.refs.outputs.images }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +35,6 @@ jobs:
           go-version-file: go.mod
       - name: the tree is clean
         run: python3 -I tools/release/check.py clean
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -49,7 +49,7 @@ jobs:
           [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "not a version: $tag"; exit 1; }
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           pre=false; [[ "$ver" == *-* ]] && pre=true
-          { echo "tag=$tag"; echo "ver=$ver"; echo "owner=$owner"; echo "pre=$pre"; echo "minor=${ver%.*}"; } >> "$GITHUB_OUTPUT"
+          { echo "ver=$ver"; echo "owner=$owner"; echo "pre=$pre"; echo "minor=${ver%.*}"; } >> "$GITHUB_OUTPUT"
       - name: the image
         id: image
         env:
@@ -67,33 +67,17 @@ jobs:
             --build-arg "VERSION=$VER" --build-arg "REVISION=$GITHUB_SHA" "${tags[@]}" .
           digest=$(python3 -c 'import json;print(json.load(open("meta.json"))["containerimage.digest"])')
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          cosign sign --yes "$image@$digest"
-      - name: provenance of the image
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/${{ steps.v.outputs.owner }}/blobgate
-          subject-digest: ${{ steps.image.outputs.digest }}
-          push-to-registry: true
-      - name: the program, its checksums and its bill of materials
+      - name: the program
         env:
           VER: ${{ steps.v.outputs.ver }}
         run: |
           set -euo pipefail
-          mkdir dist
+          mkdir "$RUNNER_TEMP/dist" "$RUNNER_TEMP/bin"
           for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$VER -X main.commit=$GITHUB_SHA" -o dist/blobgate ./cmd/blobgate
-            tar -C dist -czf "dist/blobgate_${VER}_linux_${arch}.tar.gz" blobgate
-            rm dist/blobgate
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$VER -X main.commit=$GITHUB_SHA" -o "$RUNNER_TEMP/bin/blobgate" ./cmd/blobgate
+            tar -C "$RUNNER_TEMP/bin" -czf "$RUNNER_TEMP/dist/blobgate_${VER}_linux_${arch}.tar.gz" blobgate
+            rm "$RUNNER_TEMP/bin/blobgate"
           done
-          (cd dist && sha256sum ./*.tar.gz > checksums.txt)
-      - name: SBOM
-        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          path: .
-          format: spdx-json
-          output-file: dist/blobgate.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
       - name: the chart
         id: chart
         env:
@@ -101,59 +85,43 @@ jobs:
           OWNER: ${{ steps.v.outputs.owner }}
         run: |
           set -euo pipefail
-          helm package charts/blobgate --version "$VER" --app-version "$VER" --destination dist
+          helm package charts/blobgate --version "$VER" --app-version "$VER" --destination "$RUNNER_TEMP/dist"
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
-          helm push "dist/blobgate-${VER}.tgz" "oci://ghcr.io/${OWNER}/charts" 2>&1 | tee push.log
-          digest=$(grep -o 'sha256:[0-9a-f]\{64\}' push.log | tail -1)
+          helm push "$RUNNER_TEMP/dist/blobgate-${VER}.tgz" "oci://ghcr.io/${OWNER}/charts" 2>&1 | tee "$RUNNER_TEMP/push.log"
+          digest=$(grep -o 'sha256:[0-9a-f]\{64\}' "$RUNNER_TEMP/push.log" | tail -1)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          cosign sign --yes "ghcr.io/${OWNER}/charts/blobgate@$digest"
-      - name: provenance of the chart
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/${{ steps.v.outputs.owner }}/charts/blobgate
-          subject-digest: ${{ steps.chart.outputs.digest }}
-          push-to-registry: true
-      - name: sign the files
-        run: |
-          set -euo pipefail
-          for f in dist/*.tar.gz dist/checksums.txt dist/blobgate-*.tgz dist/blobgate.spdx.json; do
-            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
-          done
-      - name: provenance of the files
-        id: files
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            dist/*.tar.gz
-            dist/blobgate-*.tgz
-      # the bundle goes up as <file>.intoto.jsonl next to each file, and the job checks its own files and the image and the chart against it and against GitHub: a failure fails the release
-      - name: the provenance is checked
+      - name: the images that the release signs
+        id: refs
         env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          TAG: ${{ steps.v.outputs.tag }}
-          BUNDLE: ${{ steps.files.outputs.bundle-path }}
           OWNER: ${{ steps.v.outputs.owner }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
           CHART_DIGEST: ${{ steps.chart.outputs.digest }}
-        run: python3 -I tools/release/check.py attest --repo "$REPO" --tag "$TAG" --bundle "$BUNDLE" --dist dist --oci "oci://ghcr.io/${OWNER}/blobgate@${IMAGE_DIGEST}" --oci "oci://ghcr.io/${OWNER}/charts/blobgate@${CHART_DIGEST}"
-      - name: the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.v.outputs.tag }}
-          VER: ${{ steps.v.outputs.ver }}
-          OWNER: ${{ steps.v.outputs.owner }}
-          PRE: ${{ steps.v.outputs.pre }}
         run: |
           set -euo pipefail
-          # the notes: the section of CHANGELOG.md for this version, else a line that says where the changes are
-          awk -v v="$VER" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
-          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
           {
-            echo
-            echo "Image: \`ghcr.io/${OWNER}/blobgate:${VER}\` (linux/amd64, linux/arm64)"
-            echo "Chart: \`oci://ghcr.io/${OWNER}/charts/blobgate --version ${VER}\`"
-            echo "Signatures, provenance and how to check them: docs/verifying-releases.md"
-          } >> notes.md
-          flags=(); [ "$PRE" = true ] && flags+=(--prerelease)
-          gh release create "$TAG" dist/*.tar.gz dist/checksums.txt dist/blobgate.spdx.json "dist/blobgate-${VER}.tgz" dist/*.sigstore.json dist/*.intoto.jsonl --title "blobgate $VER" --notes-file notes.md "${flags[@]}" --verify-tag
+            echo "images<<EOF"
+            echo "ghcr.io/${OWNER}/blobgate@${IMAGE_DIGEST}"
+            echo "ghcr.io/${OWNER}/charts/blobgate@${CHART_DIGEST}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+
+  release:
+    needs: build
+    permissions:
+      contents: write        # the release
+      id-token: write        # the keyless signatures
+      attestations: write
+      packages: write        # the signatures of the image and of the chart
+    uses: zystem/ci/.github/workflows/release-program.yml@39804df978e2027b9e4b13363166f47f346b7f17 # v0.1.2
+    with:
+      artifact: dist
+      files: |
+        blobgate_*_linux_amd64.tar.gz
+        blobgate_*_linux_arm64.tar.gz
+        blobgate-*.tgz
+      images: ${{ needs.build.outputs.images }}
