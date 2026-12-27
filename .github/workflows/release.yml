@@ -83,10 +83,12 @@ jobs:
         env:
           VER: ${{ steps.v.outputs.ver }}
           OWNER: ${{ steps.v.outputs.owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           helm package charts/blobgate --version "$VER" --app-version "$VER" --destination "$RUNNER_TEMP/dist"
-          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf '%s' "${TOKEN:?}" | helm registry login ghcr.io -u "${ACTOR:?}" --password-stdin
           helm push "$RUNNER_TEMP/dist/blobgate-${VER}.tgz" "oci://ghcr.io/${OWNER}/charts" 2>&1 | tee "$RUNNER_TEMP/push.log"
           digest=$(grep -o 'sha256:[0-9a-f]\{64\}' "$RUNNER_TEMP/push.log" | tail -1)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
