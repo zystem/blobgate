@@ -1,11 +1,9 @@
 name: Fuzz
 
-# every fuzz target (tools/fuzz.py finds them): 225 minutes once a month (a quarter of an hour each), and when asked, for as many seconds as asked.
-# The corpus is not kept between these runs (a run starts from the repository's own), so they are a stop-gap. The weekly run, with a corpus that is kept, is on CiNim (docs/fuzzing.md):
-# its schedule here was removed after its first run passed (2026-12-26). The monthly schedule stays until the long run has passed there too. The run on every pull request is fuzz-pr.yml.
+# every fuzz target (tools/fuzz.py finds them), for as many seconds as asked, started by hand. There is no schedule: the weekly run, with a corpus that is kept, is on CiNim (docs/fuzzing.md),
+# and the schedules that were here (weekly, monthly) were removed after its first run passed (2026-12-26). The corpus is not kept by this run (it starts from the repository's own).
+# The run on every pull request is fuzz-pr.yml.
 on:
-  schedule:
-    - cron: "17 1 1 * *"
   workflow_dispatch:
     inputs:
       seconds:
@@ -21,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     env:
-      SECONDS_ALL: ${{ github.event.inputs.seconds || (github.event.schedule == '17 1 1 * *' && '13500' || '900') }}
+      SECONDS_ALL: ${{ github.event.inputs.seconds }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
