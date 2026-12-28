@@ -6,6 +6,7 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 ## [Unreleased]
 
 ### Added
+* **`docs/allowed_signers`** holds the public signing keys of both maintainers (principal `*`), so that a tag can be checked with `git -c gpg.ssh.allowedSignersFile=docs/allowed_signers tag -v`; the second maintainer can make a release when the owner cannot. Not run: a tag signed with her key (none exists yet); `git tag -v` with her key. GitHub shows no signing key on her account yet, so her tags will not show "Verified" there until she adds it.
 * **`docs/backup.md` says that the backups may lie on the nodes of a store**, and a test keeps it true (`TestBackupOnTheNodesOfAStoreSurvivesReconcileAndRepair`): a backup in `_backup/` of the directories of a store's nodes survives `:reconcile` (with `apply` and `min_age=0`) and the repair, and `verify` still passes. Asked by the owner on 2026-12-22 (the backup kept in the store, with no separate backup nodes). No program code changed. Not run: nodes other than `local`, the removal of a store with `force`, a restore from such nodes.
 
 ### Changed

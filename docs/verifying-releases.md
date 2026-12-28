@@ -47,8 +47,7 @@ The chart is `oci://ghcr.io/zystem/charts/blobgate`; verify it the same way with
 
 ## The tag
 
-Tags are signed with the SSH key of the maintainer who made them, and show "Verified" on GitHub. To check one locally, put the signing keys in an allowed-signers file (the public keys of the maintainers are on their
-GitHub accounts: `https://github.com/<login>.keys` for the keys, and the signing keys under Settings) and run `git -c gpg.ssh.allowedSignersFile=FILE tag -v vX.Y.Z`. The maintainers are listed in
+Tags are signed with the SSH key of the maintainer who made them, and show "Verified" on GitHub. To check one locally, use the file [allowed_signers](allowed_signers) of this repository, which holds the public signing keys of both maintainers, and run `git -c gpg.ssh.allowedSignersFile=docs/allowed_signers tag -v vX.Y.Z`. **Not run**: no tag has been signed with the key of the second maintainer yet, so `git tag -v` has not been tried with it; the first tag of hers is to be checked before it is relied on. The maintainers are listed in
 [GOVERNANCE.md](../GOVERNANCE.md).
 
 ## The build is repeatable
