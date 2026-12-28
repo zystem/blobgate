@@ -1,0 +1,5 @@
+# The public keys that sign the release tags of blobgate, one line each (the format of `ssh-keygen -Y verify`: principal, options, key). The principal * accepts any identity.
+# zystem, the owner (the signing key on github.com/zystem):
+* namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHPp5WWSw0xFjlzPEtln90NY8dc7MUvkun/14yTINPM/
+# Juliesergienko, the second maintainer (public key, fingerprint SHA256:CJ6sDaGpNVxXxgfEprcfe2dzmDGtEaJmmhc2vsnVSgU):
+* namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB7KC9/qbsWxk9Uhvxkzbp0bP8tr60UZM7a+DdjtddsN
