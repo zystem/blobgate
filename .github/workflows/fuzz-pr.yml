@@ -1,7 +1,7 @@
 name: Fuzz on a pull request
 
 # every parser of what a client sends, fuzzed on every pull request and every push to main through tools/fuzz.py: 300 seconds in all, divided among the 15 targets, with the corpus of the repository
-# (a folder that is empty is seeded from it; the saved crashes are replayed first and by `go test` in ci.yml). The long runs are fuzz.yml, and the ones with a corpus that is kept are on Buildbot (docs/fuzzing.md).
+# (a folder that is empty is seeded from it; the saved crashes are replayed first and by `go test` in ci.yml). The long runs are fuzz.yml, and the ones with a corpus that is kept are on CiNim (docs/fuzzing.md).
 # Not skipped to save time: a target that fails, or measures less than 90 % of its seconds, fails the check. The workflow is the shared one of zystem/ci, pinned by commit hash.
 on:
   push:

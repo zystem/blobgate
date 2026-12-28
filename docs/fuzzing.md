@@ -24,11 +24,11 @@ Not fuzzed yet: the JSON bodies of the grant (`link.go`), of the quota (`quota.g
 
 ## One entry point
 
-Every runner calls the same program, `tools/fuzz.py`, with the same flags ([reference](#the-flags-of-toolsfuzzpy)); the runner of a pull request, the schedules of GitHub, Buildbot and, later, CiNim differ only in the seconds and the folders they give it.
+Every runner calls the same program, `tools/fuzz.py`, with the same flags ([reference](#the-flags-of-toolsfuzzpy)); the runner of a pull request, the run on CiNim and a run by hand on GitHub differ only in the seconds and the folders they give it.
 It finds the targets in the source files, so a new `FuzzXxx` is run without a change of a workflow.
 
 ```bash
-# the runner of Buildbot gives a folder for the caches too: --cache DIR/cache (then no `go mod download` first: the script does it)
+# a runner that gives a folder for the caches too: --cache DIR/cache (then no `go mod download` first: the script does it)
 go mod download      # without --cache: the fuzzing itself uses no network (GOPROXY=off)
 python3 -I tools/fuzz.py --seconds 300 --corpus DIR/corpus --crashes DIR/crashes --junit DIR/results.xml
 ```
@@ -36,7 +36,7 @@ python3 -I tools/fuzz.py --seconds 300 --corpus DIR/corpus --crashes DIR/crashes
 ## When it runs
 
 - **On every pull request and every push to `main`**: `fuzz-pr.yml`, 300 seconds in all, 20 for each of the 15 targets (about 5 minutes), with the corpus of the repository (an empty corpus folder is seeded from `testdata/fuzz/`). The inputs that crashed a target are saved in `testdata/fuzz/<Target>/` and replayed by every `go test` (in `ci.yml`), so a fault that was found stays found. The check is not skipped to save time.
-- **Weekly, with a corpus that is kept: on CiNim** (the rule of the maintainer since 2026-12-20; Buildbot was the runner before it). The corpus of a fuzz run is always kept, on a volume of the runner, and the found inputs and the grown corpus come back into the repository by a reviewed pull request. The first weekly run (the trigger `fuzz-blobgate-weekly`, 10 800 s requested, 15 targets) passed on 2026-12-26: 720 to 721 s measured for each target, no crash, the corpus restored with 1 630 files and saved with 2 132; this is the report of the CiNim session, and its JUnit file was not read here. **Not run**: a second weekly run.
+- **Weekly, with a corpus that is kept: on CiNim** (the rule of the maintainer since 2026-12-20; Buildbot was the runner before it and was removed from the cluster on 2026-12-27, by the report of its session). The corpus of a fuzz run is always kept, on a volume of the runner, and the found inputs and the grown corpus come back into the repository by a reviewed pull request. The first weekly run (the trigger `fuzz-blobgate-weekly`, 10 800 s requested, 15 targets) passed on 2026-12-26: 720 to 721 s measured for each target, no crash, the corpus restored with 1 630 files and saved with 2 132; this is the report of the CiNim session, and its JUnit file was not read here. **Not run**: a second weekly run.
 - **By hand on GitHub: `fuzz.yml`** (`workflow_dispatch`, the seconds are asked for, 900 by default). It has no schedule. It starts from the corpus of the repository every time and throws away what it grew (only the crashing inputs stay, as a build artifact). Not on a laptop.
 - **The result** is the JUnit file and the crashing inputs, a build artifact `fuzz-results` of each run.
 
@@ -61,4 +61,4 @@ The input is a file in `testdata/fuzz/<Target>/` of the package (the artifact ha
 ## What was run
 
 2026-12-16, on the machine of the maintainer: each of the seven new targets of `internal/api` for 45 seconds (between 340 thousand and 1.3 million runs each) with no finding; all 13 targets that existed then for 3 seconds each through `tools/fuzz/run.py` (52 seconds, `results.xml` with 13 cases and no failure); the two round-trip targets and the stronger `FuzzOpen` of `seal` and `store` for 30 seconds each, no finding; a target made to fail gives a `failure` in `results.xml`, a copy of the input in `crashes/` and exit 1.
-Not run: hours of fuzzing; the workflows themselves with `tools/fuzz.py` (the first runs are after the merge); the run on Buildbot; OSS-Fuzz and ClusterFuzzLite (not set up); a differential target against a second implementation (none exists).
+Not run: hours of fuzzing; the workflows themselves with `tools/fuzz.py` (the first runs are after the merge); OSS-Fuzz and ClusterFuzzLite (not set up); a differential target against a second implementation (none exists).
