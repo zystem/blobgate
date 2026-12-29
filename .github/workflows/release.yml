@@ -119,7 +119,7 @@ jobs:
       id-token: write        # the keyless signatures
       attestations: write
       packages: write        # the signatures of the image and of the chart
-    uses: zystem/ci/.github/workflows/release-program.yml@65abc5d0d9ff159c28c8cafa42d6d30c6a44d706 # v0.1.3
+    uses: zystem/ci/.github/workflows/release-program.yml@3a8d3bd4747eab42f1785230e85e97cf49d3f1ce # v0.1.4
     with:
       artifact: dist
       files: |
