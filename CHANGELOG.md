@@ -5,6 +5,9 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ## [Unreleased]
 
+### Changed
+* `docs/verifying-releases.md` shows the checks against the release 0.20.0 (2026-12-30), the first made by the shared workflow `release-program.yml`: what passed (exit codes, `Verified OK`), what failed as it should (a changed file), and what was not run.
+
 ## [0.20.0] - 2026-12-30
 
 The first release made by the shared workflow `release-program.yml` of zystem/ci: the files, the image and the chart are signed and attested by it, and the bill of materials is `blobgate-vX.Y.Z.spdx.json`.
