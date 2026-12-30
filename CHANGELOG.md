@@ -7,6 +7,7 @@ All notable changes. The format is that of [Keep a Changelog](https://keepachang
 
 ### Changed
 * `docs/verifying-releases.md` shows the checks against the release 0.20.0 (2026-12-30), the first made by the shared workflow `release-program.yml`: what passed (exit codes, `Verified OK`), what failed as it should (a changed file), and what was not run.
+* `docs/verifying-releases.md` records that Scorecard counts the `.intoto.jsonl` assets of 0.20.0, and why `Signed-Releases` is 8 (the releases 0.19.1 to 0.19.3 have no provenance).
 
 ## [0.20.0] - 2026-12-30
 
