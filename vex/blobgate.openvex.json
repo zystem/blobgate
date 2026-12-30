@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/zystem/blobgate/blob/main/vex/blobgate.openvex.json",
   "author": "blobgate maintainers",
-  "timestamp": "2026-11-14T15:00:00Z",
-  "version": 2,
+  "timestamp": "2026-12-30T12:30:00Z",
+  "version": 3,
   "tooling": "https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck",
   "statements": [],
   "role": "Project Maintainer"
