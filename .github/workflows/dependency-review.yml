@@ -1,23 +1,17 @@
-name: 'Dependency review'
+name: Dependency review
+
 # a pull request that adds or updates a dependency with a known vulnerability of high severity fails
+# The check is the shared workflow of zystem/ci, pinned by commit hash (Dependabot moves the hash). It writes no comment in the pull request.
+# The required check is named `dependency-review / dependency-review`.
 on:
   pull_request:
     branches: [ "main" ]
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   dependency-review:
-    runs-on: ubuntu-latest
-    steps:
-      - name: 'Checkout repository'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: 'Dependency Review'
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          comment-summary-in-pr: always
-          fail-on-severity: high
+    uses: zystem/ci/.github/workflows/dependency-review.yml@c67981f49812c00dd958b433df9c6ef9ec0dbc01 # v0.1.7
+    with:
+      fail-on-severity: high
